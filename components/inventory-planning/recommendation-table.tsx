@@ -9,9 +9,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent,
 } from 'react';
 import { useFormStatus } from 'react-dom';
+import { DEFAULT_SKU_WIDTH, SkuWidthHandle } from './sku-width-handle';
 import { archiveSkuAction } from '@/lib/archive/actions';
 import { reservedExcludingFcTransfers } from '@/lib/inventory/on-hand';
 import type { RecommendationRow } from '@/lib/reorder/service';
@@ -683,11 +685,14 @@ export function RecommendationTable({
     fixedIndex?: number,
   ) {
     const active = key === sortKey;
+    const skuSizing = key === 'sku'
+      ? 'relative w-(--sku-width) min-w-(--sku-width) max-w-(--sku-width)'
+      : '';
     return (
       <th
         key={key}
         aria-sort={active ? (descending ? 'descending' : 'ascending') : 'none'}
-        className={`whitespace-nowrap px-3 py-2 font-medium ${numeric ? 'text-right' : 'text-left'}`}
+        className={`${skuSizing} whitespace-nowrap px-3 py-2 font-medium ${numeric ? 'text-right' : 'text-left'}`}
         {...(fixedIndex !== undefined ? dropProps(fixedIndex) : {})}
       >
         <button
@@ -703,6 +708,7 @@ export function RecommendationTable({
             {active ? (descending ? '▼' : '▲') : '↕'}
           </span>
         </button>
+        {key === 'sku' ? <SkuWidthHandle /> : null}
       </th>
     );
   }
@@ -737,7 +743,10 @@ export function RecommendationTable({
         </div>
       ) : null}
       <div className="overflow-x-auto rounded-panel border border-border bg-panel">
-        <table className={`w-full text-xs ${variant === 'order' ? 'min-w-[1380px]' : 'min-w-[960px]'}`}>
+        <table
+          style={{ '--sku-width': `${DEFAULT_SKU_WIDTH}px` } as CSSProperties}
+          className={`w-full text-xs ${variant === 'order' ? 'min-w-[1380px]' : 'min-w-[960px]'}`}
+        >
           <thead className="border-b border-border text-faint">
             <tr>
               {(() => {
@@ -833,7 +842,7 @@ export function RecommendationTable({
                 const cells = [
                   <td
                     key="sku"
-                    className="max-w-[260px] px-3 py-2 text-foreground"
+                    className="max-w-(--sku-width) px-3 py-2 text-foreground"
                     title={`${row.title} — FNSKU ${row.fnSku ?? 'unknown'}`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
