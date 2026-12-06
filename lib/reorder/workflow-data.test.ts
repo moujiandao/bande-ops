@@ -2,11 +2,36 @@ import { describe, expect, it } from 'vitest';
 import type { RecommendationRow } from './service';
 import {
   REORDER_ANALYTICS_HISTORY_DAYS,
+  lowFbaStockWithRecentSales,
   transferCandidates,
 } from './workflow-data';
 
 it('uses the same 365-day best-evidence horizon as Advanced Analytics', () => {
   expect(REORDER_ANALYTICS_HISTORY_DAYS).toBe(365);
+});
+
+it('finds recent sales only for known FBA stock below 50 and reports unreadable sales', () => {
+  const base = row({ status: 'needs-review', reason: 'stale-fba-inventory' });
+  const products = [
+    { ...base, sku: 'recent', sources: { ...base.sources, fba: 0 } },
+    { ...base, sku: 'threshold', sources: { ...base.sources, fba: 50 } },
+    { ...base, sku: 'old' },
+    { ...base, sku: 'unknown', sources: { ...base.sources, fba: null } },
+    { ...base, sku: 'unreadable' },
+  ];
+  const day = (sku: string, activity_date: string, valid = true) => ({
+    marketplace_id: base.marketplaceId, sku, activity_date,
+    customer_shipments: 1, customer_shipments_valid: valid,
+    sellable_starting_balance: null, starting_balance_valid: null,
+    sellable_ending_balance: null, ending_balance_valid: null,
+  });
+  const result = lowFbaStockWithRecentSales(products, [
+    day('recent', '2026-09-05'), day('threshold', '2026-12-04'),
+    day('old', '2026-09-04'), day('unknown', '2026-12-04'),
+    day('unreadable', '2026-12-04', false),
+  ], new Date('2026-12-05T12:00:00Z'));
+  expect(result.rows.map((item) => item.sku)).toEqual(['recent']);
+  expect(result.uncertainCount).toBe(1);
 });
 
 function row(

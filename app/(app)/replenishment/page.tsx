@@ -82,6 +82,33 @@ export default async function ReplenishmentPage() {
         </section>
       )}
 
+      {!data.archiveError && (data.rows.length > 0 || data.lowFbaError) ? (
+        <section className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Low FBA stock with recent sales</h2>
+              <p className="mt-1 text-xs text-muted">SKUs with sales in the last three calendar months and fewer than 50 FBA on-hand units, including FC transfers. Sales data excludes the current partial day. Unknown FBA quantities are omitted.</p>
+            </div>
+            {!data.lowFbaError ? <Badge variant="accent">{data.lowFbaStock.length}</Badge> : null}
+          </div>
+          {data.lowFbaError ? (
+            <p className="rounded-panel border border-border bg-panel-muted p-4 text-xs text-foreground">This list is unavailable: {data.lowFbaError}.</p>
+          ) : data.lowFbaStock.length === 0 ? (
+            <p className="rounded-panel border border-dashed border-border bg-panel p-4 text-xs text-muted">No SKUs with recent sales have fewer than 50 known FBA on-hand units.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-panel border border-border bg-panel">
+              <table className="w-full text-left text-sm">
+                <thead className="text-xs text-muted"><tr><th className="p-3">SKU</th><th className="p-3 text-right">FBA on-hand</th></tr></thead>
+                <tbody>{data.lowFbaStock.map((row) => (
+                  <tr key={`${row.marketplaceId}:${row.sku}`} className="border-t border-border"><td className="p-3">{row.sku}</td><td className="p-3 text-right">{row.sources.fba}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {data.lowFbaUncertainCount > 0 ? <p className="text-xs text-muted">Sales evidence is incomplete for {data.lowFbaUncertainCount} additional low-stock SKUs, so they cannot be classified.</p> : null}
+        </section>
+      ) : null}
+
       <details
         open={data.loadErrors.length > 0 || data.sourceHealth.some((source) => source.status !== 'success')}
         className="rounded-panel border border-border bg-panel p-4"

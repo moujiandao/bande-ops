@@ -5,14 +5,49 @@ import {
   inStockTrendSignalsBySku,
   momentumSignalsBySku,
   readAnalyticsHistory,
+  type LedgerDbRow,
 } from '@/lib/analytics/service';
 import { createClient } from '@/lib/supabase/server';
 import { readAnalyticsSettings, vineAdjustmentIssue } from '@/lib/analytics/settings';
-import { readShipmentAdjustments } from '@/lib/shipments/read';
+import { readShipmentAdjustments, reconciledExcludedUnits, type AdjustmentRow } from '@/lib/shipments/read';
 import { shouldReplenishFromSvd } from './replenish';
 import { assembleRecommendations } from './service';
 
 export const REORDER_ANALYTICS_HISTORY_DAYS = 365 as const;
+
+export function lowFbaStockWithRecentSales(
+  rows: Awaited<ReturnType<typeof assembleRecommendations>>['rows'],
+  ledger: LedgerDbRow[],
+  now: Date = new Date(),
+  adjustments?: AdjustmentRow[],
+) {
+  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
+  const lastDay = new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0)).getUTCDate();
+  cutoff.setUTCDate(Math.min(now.getUTCDate(), lastDay));
+  const start = cutoff.toISOString().slice(0, 10);
+  const end = now.toISOString().slice(0, 10);
+  const adjustmentMap = new Map((adjustments ?? []).map((row) => [JSON.stringify([row.marketplace_id, row.sku, row.activity_date]), row]));
+  const sold = new Set<string>();
+  const uncertain = new Set<string>();
+  for (const day of ledger) {
+    if (day.activity_date < start || day.activity_date >= end) continue;
+    const key = JSON.stringify([day.marketplace_id, day.sku]);
+    if (day.customer_shipments_valid !== true) { uncertain.add(key); continue; }
+    if (day.customer_shipments <= 0) continue;
+    const excluded = adjustments ? reconciledExcludedUnits(day, adjustmentMap.get(JSON.stringify([day.marketplace_id, day.sku, day.activity_date]))) : 0;
+    if (excluded === null) uncertain.add(key);
+    else if (day.customer_shipments > excluded) sold.add(key);
+  }
+  const low = rows.filter((row) => row.sources.fba !== null && row.sources.fba < 50);
+  return {
+    rows: low.filter((row) => sold.has(JSON.stringify([row.marketplaceId, row.sku])))
+      .sort((a, b) => a.sources.fba! - b.sources.fba! || a.sku.localeCompare(b.sku)),
+    uncertainCount: low.filter((row) => {
+      const key = JSON.stringify([row.marketplaceId, row.sku]);
+      return !sold.has(key) && uncertain.has(key);
+    }).length,
+  };
+}
 
 function reorderQty(
   row: Awaited<ReturnType<typeof assembleRecommendations>>['rows'][number],
@@ -80,6 +115,16 @@ export async function loadReorderWorkflowData() {
     ? undefined
     : inStockTrendSignalsBySku(analytics);
   const active = rows.filter((row) => !row.isLegacy);
+  const inventoryState = sourceHealth.find((source) => source.source === 'fba_inventory');
+  const inventoryTime = inventoryState?.lastSuccessAt ? Date.parse(inventoryState.lastSuccessAt) : NaN;
+  const lowFbaError = analyticsHistory.error ?? analyticsSourceIssue(sourceHealth) ??
+    vineAdjustmentIssue(analyticsSettings, adjustment) ??
+    (errors.fbaInventory ? `FBA inventory: ${errors.fbaInventory}` : null) ??
+    (errors.catalog ? `Catalog: ${errors.catalog}` : null) ??
+    (errors.sourceState ? `Sync status: ${errors.sourceState}` : null) ??
+    (!inventoryState || inventoryState.status !== 'success' || !Number.isFinite(inventoryTime) || Date.now() - inventoryTime > 48 * 60 * 60 * 1000
+      ? 'FBA inventory sync is unavailable or more than 48 hours old' : null);
+  const lowFbaResult = lowFbaError ? { rows: [], uncertainCount: 0 } : lowFbaStockWithRecentSales(rows, analyticsHistory.rows, new Date(), analyticsSettings.excludeVine ? adjustment?.rows : undefined);
   const legacy = rows.filter((row) => row.isLegacy);
   const svdToFbaTargetDays = policy.svdToFbaTargetDays;
   const replenishFromSvd = transferCandidates(active, svdToFbaTargetDays);
@@ -99,6 +144,9 @@ export async function loadReorderWorkflowData() {
     trendBySku,
     policy,
     active,
+    lowFbaStock: lowFbaResult.rows,
+    lowFbaUncertainCount: lowFbaResult.uncertainCount,
+    lowFbaError,
     legacy,
     replenishFromSvd,
     toReorder,
