@@ -11,6 +11,7 @@ import {
   useState,
   type CSSProperties,
   type DragEvent,
+  type ReactNode,
 } from 'react';
 import { useFormStatus } from 'react-dom';
 import { DEFAULT_SKU_WIDTH, SkuWidthHandle } from './sku-width-handle';
@@ -407,6 +408,7 @@ export function RecommendationTable({
   momentumBySku,
   trendBySku,
   userId,
+  beforeShipmentDraft,
 }: {
   rows: RecommendationRow[];
   trailingHeader: string;
@@ -417,6 +419,7 @@ export function RecommendationTable({
   trendBySku?: Record<string, InStockTrendSignal>;
   /** The current user scopes browser-only transfer-session drafts. */
   userId?: string;
+  beforeShipmentDraft?: ReactNode;
 }) {
   if (variant === 'replenish' && svdToFbaTargetDays === undefined) {
     throw new Error('Replenish tables require an SVD-to-FBA target.');
@@ -1125,6 +1128,7 @@ export function RecommendationTable({
           </tbody>
         </table>
       </div>
+      {beforeShipmentDraft}
       {showBoxesToSend ? (
         <details className="rounded-panel border border-border bg-panel p-4">
           <summary className="cursor-pointer text-sm font-semibold text-foreground">
