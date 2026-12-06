@@ -32,7 +32,7 @@ export function lowFbaStockWithRecentSales(
   for (const day of ledger) {
     if (day.activity_date < start || day.activity_date >= end) continue;
     const key = JSON.stringify([day.marketplace_id, day.sku]);
-    if (day.customer_shipments_valid !== true) { uncertain.add(key); continue; }
+    if (day.customer_shipments_valid !== true && !(day.customer_shipments_valid === null && day.customer_shipments > 0)) { uncertain.add(key); continue; }
     if (day.customer_shipments <= 0) continue;
     const excluded = adjustments ? reconciledExcludedUnits(day, adjustmentMap.get(JSON.stringify([day.marketplace_id, day.sku, day.activity_date]))) : 0;
     if (excluded === null) uncertain.add(key);

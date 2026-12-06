@@ -80,6 +80,16 @@ function orderRow(): RecommendationRow {
   };
 }
 
+it('places the supplied section between transfer rows and the shipment draft', () => {
+  const html = renderToStaticMarkup(
+    <RecommendationTable rows={[replenishRow()]} trailingHeader="Suggested units" variant="replenish"
+      svdToFbaTargetDays={90} shipmentMonthYear="December 2026" userId="user-1"
+      beforeShipmentDraft={<h2>Low FBA stock with recent sales</h2>} />,
+  );
+  expect(html.indexOf('SKU-1')).toBeLessThan(html.indexOf('Low FBA stock with recent sales'));
+  expect(html.indexOf('Low FBA stock with recent sales')).toBeLessThan(html.indexOf('Shipment email draft'));
+});
+
 describe('RecommendationTable coverage selector', () => {
   it('adds a reorder-only misc-units input between SVD and Total', () => {
     const html = renderToStaticMarkup(
