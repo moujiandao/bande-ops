@@ -57,3 +57,9 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 - Read-only review identified false-zero and mixed-report risks in the initial draft. Corrected both and added regression cases. A follow-up review passed with the explicit remaining gap that no live adapter yet verifies report completeness or reconciliation.
 - Checked the active process environment for the four Ads credential names. All are absent. No live request was made. TypeScript, lint, 637 tests, build and instruction checks passed.
 - Next: build and verify the source adapter using captured authorized Ads responses when credentials are available, wire the persisted thresholds and aggregation into the product review, and perform the requested live reconciliation. All test writes and captured results must use isolated Supabase.
+
+## Product review composition
+
+- Added an internal product-review composition that combines coverage, product-grain totals, and configured signals while keeping shared campaign budgets out of product calculations. It returns the reporting window, source scope, freshness and maturity with the totals. Excluded products, stale or incomplete membership, and provisional or incomplete reports do not produce actions.
+- Read-only review identified missing membership freshness and missing metadata in the initial composition. Both were corrected with targeted regression cases. The follow-up review passed with the remaining requirement that the future source adapter establish freshness and scope from real reports.
+- TypeScript, lint, 640 tests, build and instruction checks passed. This is an internal composition and is not yet wired to the Ads page. Asked Brian where the authorized Ads credentials are available, without requesting secrets in chat.
