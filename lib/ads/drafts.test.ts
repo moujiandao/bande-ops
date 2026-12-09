@@ -27,4 +27,13 @@ describe('campaign draft input', () => {
       expect(() => parseDraft(input)).toThrow();
     }
   });
+  it('retains optional bidding and target details, and rejects unsupported strategies', () => {
+    const input = form();
+    input.set('bidding_strategy', 'dynamic-down-only');
+    input.set('target_notes', 'exact: nursing notes');
+    expect(parseDraft(input)).toMatchObject({ bidding_strategy: 'dynamic-down-only', target_notes: 'exact: nursing notes' });
+    input.set('bidding_strategy', 'unrecognized');
+    expect(() => parseDraft(input)).toThrow('bidding strategy');
+  });
+
 });

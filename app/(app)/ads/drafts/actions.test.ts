@@ -36,12 +36,26 @@ describe('saveDraft', () => {
     write.eq.mockReturnValue(write); write.select.mockReturnValue(write);
     const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
       sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group',
-      daily_budget: null, default_bid: null, notes: '', campaign_template: null, ad_group_template: null, version: storedVersion,
+      daily_budget: null, default_bid: null, notes: '', bidding_strategy: null, target_notes: '', campaign_template: null, ad_group_template: null, version: storedVersion,
     }, error: null }) };
     read.eq.mockReturnValue(read);
     mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, update: () => write, select: () => read }) });
     await saveDraft({ error: null }, form(version));
     expect(mocks.redirect).toHaveBeenCalledWith('/ads/drafts/7028d254-f4a2-4e62-af4a-79eff809128e');
+  });
+  it.each([true, false])('reconciles a retry only when populated target details match (%s)', async (same) => {
+    const write = { select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { code: '23505' } }) };
+    write.select.mockReturnValue(write);
+    const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
+      sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: null, default_bid: null,
+      notes: '', bidding_strategy: 'fixed', target_notes: same ? 'exact: term' : 'changed', campaign_template: null, ad_group_template: null, version: 1,
+    }, error: null }) };
+    read.eq.mockReturnValue(read);
+    mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, select: () => read }) });
+    const input = form('0'); input.set('bidding_strategy', 'fixed'); input.set('target_notes', 'exact: term');
+    const result = await saveDraft({ error: null }, input);
+    if (same) expect(mocks.redirect).toHaveBeenCalled();
+    else expect(result.error).toContain('changed');
   });
   it('rejects malformed values before creating a client', async () => {
     const input = form('0'); input.set('daily_budget', '0');

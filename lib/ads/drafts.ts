@@ -12,6 +12,8 @@ export interface CampaignDraft {
   daily_budget: number | null;
   default_bid: number | null;
   notes: string;
+  bidding_strategy: string | null;
+  target_notes: string;
   version: number;
   updated_at: string;
   campaign_template: string | null;
@@ -51,7 +53,13 @@ export function parseDraft(form: FormData) {
   if (targeting !== 'automatic' && targeting !== 'manual') throw new Error('Invalid targeting.');
   const notes = form.get('notes');
   if (typeof notes !== 'string' || notes.length > 5000) throw new Error('Notes must be at most 5000 characters.');
+  const strategy = form.get('bidding_strategy');
+  if (strategy !== null && strategy !== '' && strategy !== 'dynamic-down-only' && strategy !== 'dynamic-up-and-down' && strategy !== 'fixed') throw new Error('Invalid bidding strategy.');
+  const targetNotes = form.get('target_notes');
+  if (targetNotes !== null && (typeof targetNotes !== 'string' || targetNotes.length > 5000)) throw new Error('Targets must be at most 5000 characters.');
   return {
+    bidding_strategy: strategy || null,
+    target_notes: targetNotes || '',
     campaign_template: template(form, 'campaign_template'),
     ad_group_template: template(form, 'ad_group_template'),
     sku: field(form, 'sku', 200),

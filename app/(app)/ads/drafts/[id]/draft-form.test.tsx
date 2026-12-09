@@ -22,7 +22,9 @@ describe('draft form', () => {
     const sku = container.querySelector<HTMLInputElement>('[name=sku]')!;
     const campaign = container.querySelector<HTMLInputElement>('[name=campaign_name]')!;
     const notes = container.querySelector<HTMLTextAreaElement>('[name=notes]')!;
-    await act(async () => { setInput(sku, 'SKU-1'); setInput(notes, 'Keep this'); });
+    const targets = container.querySelector<HTMLTextAreaElement>('[name=target_notes]')!;
+    const strategy = container.querySelector<HTMLSelectElement>('[name=bidding_strategy]')!;
+    await act(async () => { setInput(sku, 'SKU-1'); setInput(notes, 'Keep this'); setInput(targets, 'Keep target'); strategy.value = 'fixed'; strategy.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(campaign.value).toBe('SKU-1 - automatic');
     const targeting = container.querySelector<HTMLSelectElement>('[name=targeting]')!;
     await act(async () => { targeting.value = 'manual'; targeting.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -31,6 +33,11 @@ describe('draft form', () => {
     expect(container.querySelector('[role=alert]')?.textContent).toContain('changed');
     expect(sku.value).toBe('SKU-1');
     expect(notes.value).toBe('Keep this');
+    expect(targets.value).toBe('Keep target');
+    expect(strategy.value).toBe('fixed');
+    await act(async () => { container.querySelector('form')!.requestSubmit(); });
+    expect(strategy.value).toBe('fixed');
+    expect(targeting.value).toBe('manual');
     expect(campaign.value).toBe('SKU-1 - manual');
     await act(async () => root.unmount()); container.remove();
   });
@@ -40,8 +47,10 @@ describe('draft form', () => {
   ])('updates reopened names using %s', async (_label, template, existing, expected) => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
-    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU-1', targeting: 'manual', campaign_name: existing, ad_group_name: existing, daily_budget: null, default_bid: null, notes: '', version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: template, ad_group_template: template };
+    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU-1', targeting: 'manual', campaign_name: existing, ad_group_name: existing, daily_budget: null, default_bid: null, notes: '', bidding_strategy: 'fixed', target_notes: 'saved target', version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: template, ad_group_template: template };
     await act(async () => root.render(<DraftForm draft={draft} id={draft.id} initialSku={draft.sku} initialTargeting={draft.targeting} campaignTemplate={draft.campaign_template} groupTemplate={draft.ad_group_template} />));
+    expect(container.querySelector<HTMLSelectElement>('[name=bidding_strategy]')!.value).toBe('fixed');
+    expect(container.querySelector<HTMLTextAreaElement>('[name=target_notes]')!.value).toBe('saved target');
     await act(async () => setInput(container.querySelector<HTMLInputElement>('[name=sku]')!, 'SKU-2'));
     const targeting = container.querySelector<HTMLSelectElement>('[name=targeting]')!;
     await act(async () => { targeting.value = 'automatic'; targeting.dispatchEvent(new Event('change', { bubbles: true })); });
