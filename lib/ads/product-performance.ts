@@ -11,6 +11,7 @@ export interface ProductDay {
   date: string;
   costCents: number | null;
   salesCents: number | null;
+  promotedSalesCents: number | null;
   clicks: number | null;
   purchases: number | null;
 }
@@ -18,6 +19,7 @@ export interface ProductDay {
 export interface ProductPerformance {
   costCents: number | null;
   salesCents: number | null;
+  promotedSalesCents: number | null;
   clicks: number | null;
   purchases: number | null;
   acos: number | null;
@@ -49,7 +51,7 @@ export function productPerformance(
   rows: ProductDay[],
   scope: ProductReportScope,
 ): ProductPerformance {
-  const unknown: ProductPerformance = { costCents: null, salesCents: null, clicks: null, purchases: null, acos: null };
+  const unknown: ProductPerformance = { costCents: null, salesCents: null, promotedSalesCents: null, clicks: null, purchases: null, acos: null };
   if (!scope.complete || !sku || !scope.marketplaceId || !scope.profileId || !scope.attributionBasis || !scope.currency ||
       !validDate(scope.startDate) || !validDate(scope.endDate) || scope.startDate > scope.endDate) return unknown;
   const selected = rows.filter(row => row.sku === sku);
@@ -57,6 +59,7 @@ export function productPerformance(
   const keys = new Set<string>();
   let cost = 0;
   let sales = 0;
+  let promotedSales: number | null = 0;
   let clicks = 0;
   let purchases = 0;
   for (const row of selected) {
@@ -69,9 +72,17 @@ export function productPerformance(
     if (values.some(value => value === null || !Number.isSafeInteger(value) || value < 0)) return unknown;
     cost += row.costCents!;
     sales += row.salesCents!;
+    if (promotedSales !== null) {
+      const promoted = row.promotedSalesCents;
+      if (promoted === null || !Number.isSafeInteger(promoted) || promoted < 0 || promoted > row.salesCents!) promotedSales = null;
+      else {
+        promotedSales += promoted;
+        if (!Number.isSafeInteger(promotedSales)) promotedSales = null;
+      }
+    }
     clicks += row.clicks!;
     purchases += row.purchases!;
     if (![cost, sales, clicks, purchases].every(Number.isSafeInteger)) return unknown;
   }
-  return { costCents: cost, salesCents: sales, clicks, purchases, acos: acos(cost, sales) };
+  return { costCents: cost, salesCents: sales, promotedSalesCents: promotedSales, clicks, purchases, acos: acos(cost, sales) };
 }

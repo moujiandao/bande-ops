@@ -5,7 +5,7 @@ const input: ProductReviewInput = {
   sku: 'SKU', excluded: false, membershipComplete: true, membershipFresh: true,
   membership: [{ sku: 'SKU', targeting: 'automatic', campaignState: 'enabled', adGroupState: 'enabled', adState: 'enabled' }],
   report: { marketplaceId: 'US', profileId: 'P', currency: 'USD', attributionBasis: '7-day', startDate: '2026-01-01', endDate: '2026-01-31', complete: true },
-  performance: [{ sku: 'SKU', marketplaceId: 'US', profileId: 'P', currency: 'USD', attributionBasis: '7-day', date: '2026-01-01', adId: 'A', costCents: 2000, salesCents: 0, clicks: 12, purchases: 0 }],
+  performance: [{ sku: 'SKU', marketplaceId: 'US', profileId: 'P', currency: 'USD', attributionBasis: '7-day', date: '2026-01-01', adId: 'A', costCents: 2000, salesCents: 0, promotedSalesCents: 0, clicks: 12, purchases: 0 }],
   reportFresh: true, reportMature: true, active: true,
   thresholds: { minWasteSpend: 15, minWasteClicks: 12, targetAcos: 0.3, minOutOfBudgetDays: 2 },
 };
