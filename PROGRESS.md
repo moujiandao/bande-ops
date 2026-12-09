@@ -89,3 +89,10 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 
 - The existing campaign metrics mirror lacks reporting dates and attribution maturity. Added a visible notice that its flags and suggestions are provisional and do not use the product review thresholds. Existing campaign controls remain in place.
 - TypeScript, lint, 643 tests, build and instruction checks passed. An authenticated isolated Supabase browser run confirmed the notice is visible with a campaign on desktop and mobile. Test services were stopped. Live source verification and product-level review remain open.
+
+## New draft defaults
+
+- Added optional saved bidding strategy, daily budget and default bid for new drafts. Existing drafts retain their own values, including unset values. The operator can edit each new draft before saving.
+- Read-only review found a select-reset risk and missing workflow tests. Fixed select restoration and added authentication, validation, persistence-failure and form tests. Follow-up review passed. Isolated PostgreSQL verified permissions, constraints and actor stamping.
+- Authenticated Playwright runs on mobile and desktop against isolated Supabase confirmed saved defaults prefill new drafts and later changes do not overwrite an existing draft. The test services were stopped. TypeScript, lint, 649 tests, build and instruction checks passed.
+- Live Ads membership/reporting, recommendations and reconciliation remain open. The defaults are draft-only and do not change Amazon Ads.

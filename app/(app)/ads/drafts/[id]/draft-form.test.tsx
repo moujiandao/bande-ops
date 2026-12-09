@@ -58,4 +58,22 @@ describe('draft form', () => {
     await act(async () => root.unmount()); container.remove();
   });
 
+  it('prefills new drafts without overwriting values on existing drafts', async () => {
+    const container = document.createElement('div'); document.body.append(container);
+    const root = createRoot(container);
+    const defaults = { bidding_strategy: 'fixed', daily_budget: 25, default_bid: 0.7 };
+    await act(async () => root.render(<DraftForm draft={null} id="7028d254-f4a2-4e62-af4a-79eff809128e" initialSku="SKU" initialTargeting="automatic" campaignTemplate="{sku} {targeting}" groupTemplate="{sku} {targeting}" defaults={defaults} />));
+    expect(container.querySelector<HTMLInputElement>('[name=daily_budget]')!.value).toBe('25');
+    expect(container.querySelector<HTMLSelectElement>('[name=bidding_strategy]')!.value).toBe('fixed');
+    await act(async () => root.unmount()); container.remove();
+    const oldContainer = document.createElement('div'); document.body.append(oldContainer);
+    const oldRoot = createRoot(oldContainer);
+    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU', targeting: 'manual', campaign_name: 'Saved', ad_group_name: 'Saved', daily_budget: null, default_bid: 1, notes: '', bidding_strategy: null, target_notes: '', version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: null, ad_group_template: null };
+    await act(async () => oldRoot.render(<DraftForm draft={draft} id={draft.id} initialSku={draft.sku} initialTargeting={draft.targeting} campaignTemplate={null} groupTemplate={null} defaults={defaults} />));
+    expect(oldContainer.querySelector<HTMLInputElement>('[name=daily_budget]')!.value).toBe('');
+    expect(oldContainer.querySelector<HTMLInputElement>('[name=default_bid]')!.value).toBe('1');
+    expect(oldContainer.querySelector<HTMLSelectElement>('[name=bidding_strategy]')!.value).toBe('');
+    await act(async () => oldRoot.unmount()); oldContainer.remove();
+  });
+
 });

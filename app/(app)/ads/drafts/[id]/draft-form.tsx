@@ -1,18 +1,19 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
+import type { DraftDefaults } from '@/lib/ads/draft-defaults';
 import type { CampaignDraft, Targeting } from '@/lib/ads/drafts';
 import { draftName } from '@/lib/ads/naming';
 import { saveDraft } from '../actions';
 
-export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTemplate, groupTemplate }: {
-  draft: CampaignDraft | null; id: string; initialSku: string; initialTargeting: Targeting; campaignTemplate: string | null; groupTemplate: string | null;
+export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTemplate, groupTemplate, defaults = null }: {
+  draft: CampaignDraft | null; id: string; initialSku: string; initialTargeting: Targeting; campaignTemplate: string | null; groupTemplate: string | null; defaults?: DraftDefaults | null;
 }) {
   const [state, action, pending] = useActionState(saveDraft, { error: null });
   const [sku, setSku] = useState(initialSku);
-  const [budget, setBudget] = useState(String(draft?.daily_budget ?? ''));
-  const [bid, setBid] = useState(String(draft?.default_bid ?? ''));
-  const [strategy, setStrategy] = useState(draft?.bidding_strategy ?? '');
+  const [budget, setBudget] = useState(String(draft ? (draft.daily_budget ?? '') : (defaults?.daily_budget ?? '')));
+  const [bid, setBid] = useState(String(draft ? (draft.default_bid ?? '') : (defaults?.default_bid ?? '')));
+  const [strategy, setStrategy] = useState(draft ? (draft.bidding_strategy ?? '') : (defaults?.bidding_strategy ?? ''));
   const [targets, setTargets] = useState(draft?.target_notes ?? '');
   const [notes, setNotes] = useState(draft?.notes ?? '');
   const [targeting, setTargeting] = useState<Targeting>(initialTargeting);
