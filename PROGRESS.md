@@ -84,3 +84,8 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 - Read-only code review passed with a note to verify PostgREST, which the subsequent isolated API test did. TypeScript, lint, 643 tests, production build and instruction checks passed. A full 1,201-row page took approximately four seconds to render in the local development server; pagination for presentation may be needed as the catalog grows.
 - Remaining: live Ads membership and performance ingestion, connecting product review and thresholds, failed-sync visibility, complete desktop/mobile review flow, and Seller Central reconciliation. Credentials remain pending.
 - The initial commit hook failed on a malformed generated `.next/dev/types/validator.ts` after development-server use. Clearing the generated `.next` directory and rerunning TypeScript, lint, all 643 tests, build and instruction checks passed. Retry the commit with hooks enabled.
+
+## Campaign metric notice
+
+- The existing campaign metrics mirror lacks reporting dates and attribution maturity. Added a visible notice that its flags and suggestions are provisional and do not use the product review thresholds. Existing campaign controls remain in place.
+- TypeScript, lint, 643 tests, build and instruction checks passed. An authenticated isolated Supabase browser run confirmed the notice is visible with a campaign on desktop and mobile. Test services were stopped. Live source verification and product-level review remain open.

@@ -136,9 +136,8 @@ export default async function AdsPage() {
           </h1>
           <p className="max-w-prose text-sm text-muted">
             Synced mirror of your Sponsored Products campaigns. Amazon is the
-            source of truth; this view is rebuildable and flags wasted spend
-            against your ACOS target. Decision-support only — nothing here writes
-            back to Amazon.
+            source of truth. Product review requires membership and reporting
+            data, and the campaign table below shows the existing mirror.
           </p>
         </div>
 
@@ -242,7 +241,13 @@ export default async function AdsPage() {
           </form>
         </div>
       ) : (
-        <AdsTable rows={tableRows} acosTarget={acosTarget} isOwner={isOwner} />
+        <section className="flex flex-col gap-3" aria-labelledby="campaign-table-heading">
+          <h2 id="campaign-table-heading" className="text-lg font-semibold">Campaigns</h2>
+          <p role="status" className="rounded-panel border border-border bg-panel-muted p-3 text-sm text-foreground">
+            The existing campaign metrics do not include a reporting window or attribution maturity. Their freshness is unverified. Flags and suggestions are provisional, and do not use the product review thresholds. Check the dates and attribution in Amazon before acting.
+          </p>
+          <AdsTable rows={tableRows} acosTarget={acosTarget} isOwner={isOwner} />
+        </section>
       )}
     </div>
   );
