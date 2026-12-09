@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { loadSessionUser } from '@/lib/auth/session';
 import type { AdsCampaignRow, AdsCampaignMetricsRow } from '@/lib/ads/types';
@@ -56,7 +57,7 @@ export default async function AdsPage() {
   const sessionUser = await loadSessionUser(supabase);
   const isOwner = sessionUser?.role === 'owner';
 
-  const [campaignsRes, metricsRes, ruleRes] = await Promise.all([
+  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes] = await Promise.all([
     supabase
       .from('ads_campaigns')
       .select(
@@ -73,6 +74,8 @@ export default async function AdsPage() {
       .select('marketplace_id, acos_target, updated_at')
       .eq('marketplace_id', DEFAULT_MARKETPLACE.id)
       .maybeSingle(),
+    supabase.from('catalog_items').select('sku, title').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('sku'),
+    supabase.from('ads_campaign_drafts').select('id, sku, targeting, campaign_name, updated_at').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('updated_at', { ascending: false }),
   ]);
 
   const { data, error } = campaignsRes;
@@ -155,6 +158,15 @@ export default async function AdsPage() {
           </form>
         </div>
       </header>
+
+      <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div>
+        <p className="text-sm text-muted">Product coverage and product-level performance are unavailable until Ads membership and reporting data are synced.</p>
+        {productsRes.error ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Draft</th></tr></thead><tbody>
+          {(productsRes.data ?? []).map((product: {sku: string; title: string}) => <tr key={product.sku} className="border-t border-border"><td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td><td>Unknown</td><td>Unknown</td><td><Link className="underline" href={`/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`}>Create draft</Link></td></tr>)}
+        </tbody></table></div>}
+        {draftsRes.error ? <p role="alert" className="text-sm">Could not load saved drafts. The draft database migration may be pending.</p> : <div><h3 className="font-medium">Saved drafts</h3>{(draftsRes.data ?? []).length === 0 ? <p className="text-sm text-muted">No saved drafts.</p> : <ul className="mt-2 space-y-2">{(draftsRes.data ?? []).map((draft: {id: string; sku: string; campaign_name: string}) => <li key={draft.id}><Link className="text-sm underline" href={`/ads/drafts/${draft.id}`}>{draft.campaign_name} ({draft.sku})</Link></li>)}</ul>}</div>}
+      </section>
 
       {/* ACOS target editor (operational, user-authored). Drives 'high-acos'. */}
       <section className="flex flex-col gap-2 rounded-panel border border-border bg-panel p-4">

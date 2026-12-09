@@ -1,0 +1,51 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ requireUser: vi.fn(), createClient: vi.fn(), redirect: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock('@/lib/auth/guard', () => ({ requireUser: mocks.requireUser }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
+vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
+import { saveDraft } from './actions';
+
+function form(version: string): FormData {
+  const result = new FormData();
+  for (const [key, value] of Object.entries({ id: '7028d254-f4a2-4e62-af4a-79eff809128e', version, sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: '', default_bid: '', notes: '' })) result.set(key, value);
+  return result;
+}
+
+describe('saveDraft', () => {
+  beforeEach(() => { vi.resetAllMocks(); mocks.requireUser.mockResolvedValue({ role: 'staff' }); });
+  it('checks authorization before accessing the database', async () => {
+    mocks.requireUser.mockRejectedValue(new Error('unauthenticated'));
+    await expect(saveDraft({ error: null }, form('0'))).rejects.toThrow('unauthenticated');
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+  it('preserves a concurrent edit by reporting the conflict', async () => {
+    const query = { eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    query.eq.mockReturnValue(query); query.select.mockReturnValue(query);
+    mocks.createClient.mockResolvedValue({ from: () => ({ update: () => query, select: () => query }) });
+    const result = await saveDraft({ error: null }, form('1'));
+    expect(result.error).toContain('changed');
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['0', { data: null, error: { code: '23505' } }, 1],
+    ['1', { data: null, error: null }, 2],
+  ])('reconciles a retry of version %s after a lost response', async (version, writeResult, storedVersion) => {
+    const write = { eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue(writeResult) };
+    write.eq.mockReturnValue(write); write.select.mockReturnValue(write);
+    const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
+      sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group',
+      daily_budget: null, default_bid: null, notes: '', version: storedVersion,
+    }, error: null }) };
+    read.eq.mockReturnValue(read);
+    mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, update: () => write, select: () => read }) });
+    await saveDraft({ error: null }, form(version));
+    expect(mocks.redirect).toHaveBeenCalledWith('/ads/drafts/7028d254-f4a2-4e62-af4a-79eff809128e');
+  });
+  it('rejects malformed values before creating a client', async () => {
+    const input = form('0'); input.set('daily_budget', '0');
+    expect((await saveDraft({ error: null }, input)).error).toContain('positive');
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+});

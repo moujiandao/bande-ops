@@ -1,0 +1,33 @@
+import Link from 'next/link';
+import { randomUUID } from 'node:crypto';
+import { notFound } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
+import type { CampaignDraft } from '@/lib/ads/drafts';
+import { DraftForm } from './draft-form';
+
+export default async function DraftPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ sku?: string; targeting?: string }>;
+}) {
+  const { id } = await params;
+  const query = await searchParams;
+  const isNew = id === 'new';
+  const db = await createClient();
+  let draft: CampaignDraft | null = null;
+  if (!isNew) {
+    const result = await db.from('ads_campaign_drafts').select('*')
+      .eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('id', id).maybeSingle();
+    if (result.error) throw new Error('Could not load campaign draft.');
+    if (!result.data) notFound();
+    draft = result.data as CampaignDraft;
+  }
+  const sku = draft?.sku ?? (typeof query.sku === 'string' ? query.sku.slice(0, 200) : '');
+  const targeting = draft?.targeting ?? (query.targeting === 'manual' ? 'manual' : 'automatic');
+  return <div className="mx-auto flex max-w-2xl flex-col gap-5">
+    <Link href="/ads" className="text-sm text-muted underline">Back to Ads</Link>
+    <header><h1 className="text-2xl font-semibold">{isNew ? 'New campaign draft' : 'Campaign draft'}</h1>
+      <p className="mt-1 text-sm text-muted">Save your setup for review. This draft does not create an Amazon campaign.</p></header>
+    <DraftForm draft={draft} id={draft?.id ?? randomUUID()} initialSku={sku} initialTargeting={targeting} />
+  </div>;
+}

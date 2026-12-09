@@ -1,0 +1,49 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { requireUser } from '@/lib/auth/guard';
+import { createClient } from '@/lib/supabase/server';
+import { parseDraft } from '@/lib/ads/drafts';
+import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
+
+export type DraftSaveState = { error: string | null };
+
+export async function saveDraft(_previous: DraftSaveState, form: FormData): Promise<DraftSaveState> {
+  await requireUser();
+  const id = String(form.get('id') ?? '');
+  let data: ReturnType<typeof parseDraft>;
+  let version: number;
+  try {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid draft identifier.');
+    const raw = String(form.get('version') ?? '');
+    if (!/^\d+$/.test(raw)) throw new Error('Invalid draft version.');
+    version = Number(raw);
+    if (!Number.isSafeInteger(version) || version < 0) throw new Error('Invalid draft version.');
+    data = parseDraft(form);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Invalid draft.' };
+  }
+  const db = await createClient();
+  const query = version === 0
+    ? db.from('ads_campaign_drafts').insert({ ...data, id, marketplace_id: DEFAULT_MARKETPLACE.id })
+    : db.from('ads_campaign_drafts').update(data).eq('id', id).eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('version', version);
+  const result = await query.select('id').maybeSingle();
+  if ((result.error && version === 0 && result.error.code === '23505') || (!result.error && !result.data && version > 0)) {
+    const existing = await db.from('ads_campaign_drafts').select('sku, targeting, campaign_name, ad_group_name, daily_budget, default_bid, notes, version')
+      .eq('id', id).eq('marketplace_id', DEFAULT_MARKETPLACE.id).maybeSingle();
+    if (existing.error) return { error: 'Could not verify the previous save. Your edits are still in the form. Try again.' };
+    const row = existing.data;
+    const same = row && row.version === version + 1 && row.sku === data.sku && row.targeting === data.targeting &&
+      row.campaign_name === data.campaign_name && row.ad_group_name === data.ad_group_name &&
+      (row.daily_budget === null ? null : Number(row.daily_budget)) === data.daily_budget &&
+      (row.default_bid === null ? null : Number(row.default_bid)) === data.default_bid && row.notes === data.notes;
+    if (!same) return { error: 'This draft changed or was removed. Copy your edits before reloading.' };
+  } else if (result.error) {
+    return { error: 'Could not save this draft. Your edits are still in the form. Try again.' };
+  } else if (!result.data) {
+    return { error: 'This draft changed or was removed. Copy your edits before reloading.' };
+  }
+  revalidatePath('/ads');
+  redirect(`/ads/drafts/${id}`);
+}
