@@ -96,3 +96,15 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 - Read-only review found a select-reset risk and missing workflow tests. Fixed select restoration and added authentication, validation, persistence-failure and form tests. Follow-up review passed. Isolated PostgreSQL verified permissions, constraints and actor stamping.
 - Authenticated Playwright runs on mobile and desktop against isolated Supabase confirmed saved defaults prefill new drafts and later changes do not overwrite an existing draft. The test services were stopped. TypeScript, lint, 649 tests, build and instruction checks passed.
 - Live Ads membership/reporting, recommendations and reconciliation remain open. The defaults are draft-only and do not change Amazon Ads.
+
+## Ads source evidence check
+
+- Searched workspace files for Sponsored Products product-ad and advertised-product report captures, including `spAdvertisedProduct`, `advertisedSku`, and `/sp/productAds/list`. Found no captured responses. No Ads credentials are present in the previously checked process environment or primary checkout environment files.
+- The pending credential question remains the next dependency for the source adapter and live reconciliation. Once an authorized local environment path and US profile are available, make read-only Ads calls, capture and sanitize actual responses, store any test data only in isolated Supabase, then implement and verify parsing and reporting against Seller Central. Do not change live Ads or production Supabase.
+
+## Structured draft targets
+
+- Manual drafts can now store keyword match types and product ASINs as editable target rows. Validation rejects duplicate targets, malformed ASINs, invalid types, more than 50 entries, and manual targets on automatic drafts. Existing draft notes remain intact. These entries are operator-authored and do not publish to Amazon.
+- Read-only review found direct database validation, retry reconciliation and failed-form-reset gaps. Added database constraints and focused regression tests, then obtained a passing follow-up review. Isolated PostgreSQL checked direct malformed writes and targeting constraints.
+- Authenticated isolated Supabase browser checks saved and reopened a phrase keyword and ASIN on mobile, then removed a target and saved on desktop. The first browser attempt used a nonmatching label selector; the corrected selector passed. The mobile check exposed target-editor overflow, which was fixed and rechecked. Test services were stopped.
+- TypeScript, lint, all 653 tests, production build and instruction checks passed. Keyword suggestions, existing target conflicts and product performance still need verified Ads sources.

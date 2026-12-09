@@ -1,5 +1,7 @@
 import { validateDraftTemplate } from './naming';
 
+export type DraftTarget = { type: 'broad' | 'phrase' | 'exact' | 'asin'; value: string };
+
 export type Targeting = 'automatic' | 'manual';
 
 export interface CampaignDraft {
@@ -14,6 +16,7 @@ export interface CampaignDraft {
   notes: string;
   bidding_strategy: string | null;
   target_notes: string;
+  targets: DraftTarget[];
   version: number;
   updated_at: string;
   campaign_template: string | null;
@@ -48,6 +51,29 @@ function template(form: FormData, name: string): string | null {
   return validateDraftTemplate(value);
 }
 
+function parseTargets(form: FormData, targeting: string): DraftTarget[] {
+  const raw = form.get('targets');
+  if (raw === null || raw === '') return [];
+  if (typeof raw !== 'string' || raw.length > 15000) throw new Error('Invalid targets.');
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { throw new Error('Invalid targets.'); }
+  if (!Array.isArray(parsed) || parsed.length > 50) throw new Error('A draft can contain up to 50 targets.');
+  if (targeting !== 'manual' && parsed.length > 0) throw new Error('Remove manual targets or select manual targeting.');
+  const seen = new Set<string>();
+  return parsed.map((item: unknown) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Invalid target.');
+    const { type, value } = item as Record<string, unknown>;
+    if ((type !== 'broad' && type !== 'phrase' && type !== 'exact' && type !== 'asin') || typeof value !== 'string') throw new Error('Invalid target.');
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 200 || (type === 'asin' && !/^[a-z0-9]{10}$/i.test(trimmed))) throw new Error('Enter a keyword or a 10-character ASIN.');
+    const normalized = type === 'asin' ? trimmed.toUpperCase() : trimmed;
+    const key = `${type}:${normalized.toLowerCase()}`;
+    if (seen.has(key)) throw new Error('Remove duplicate targets.');
+    seen.add(key);
+    return { type, value: normalized };
+  });
+}
+
 export function parseDraft(form: FormData) {
   const targeting = field(form, 'targeting', 20);
   if (targeting !== 'automatic' && targeting !== 'manual') throw new Error('Invalid targeting.');
@@ -58,6 +84,7 @@ export function parseDraft(form: FormData) {
   const targetNotes = form.get('target_notes');
   if (targetNotes !== null && (typeof targetNotes !== 'string' || targetNotes.length > 5000)) throw new Error('Targets must be at most 5000 characters.');
   return {
+    targets: parseTargets(form, targeting),
     bidding_strategy: strategy || null,
     target_notes: targetNotes || '',
     campaign_template: template(form, 'campaign_template'),

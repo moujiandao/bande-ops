@@ -36,4 +36,14 @@ describe('campaign draft input', () => {
     expect(() => parseDraft(input)).toThrow('bidding strategy');
   });
 
+  it('validates structured manual targets and normalizes ASINs', () => {
+    const input = form();
+    input.set('targets', JSON.stringify([{ type: 'exact', value: ' nursing notes ' }, { type: 'asin', value: 'b000test00' }]));
+    expect(parseDraft(input).targets).toEqual([{ type: 'exact', value: 'nursing notes' }, { type: 'asin', value: 'B000TEST00' }]);
+    input.set('targeting', 'automatic'); expect(() => parseDraft(input)).toThrow('manual targeting');
+    input.set('targeting', 'manual'); input.set('targets', JSON.stringify([{ type: 'asin', value: 'bad' }])); expect(() => parseDraft(input)).toThrow('ASIN');
+    input.set('targets', JSON.stringify([{ type: 'exact', value: 'notes' }, { type: 'exact', value: 'NOTES' }])); expect(() => parseDraft(input)).toThrow('duplicate');
+    input.set('targets', '{'); expect(() => parseDraft(input)).toThrow('Invalid targets');
+  });
+
 });

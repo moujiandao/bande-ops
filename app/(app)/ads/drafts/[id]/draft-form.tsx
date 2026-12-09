@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from 'react';
 import type { DraftDefaults } from '@/lib/ads/draft-defaults';
-import type { CampaignDraft, Targeting } from '@/lib/ads/drafts';
+import type { CampaignDraft, DraftTarget, Targeting } from '@/lib/ads/drafts';
 import { draftName } from '@/lib/ads/naming';
 import { saveDraft } from '../actions';
 
@@ -14,15 +14,21 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
   const [budget, setBudget] = useState(String(draft ? (draft.daily_budget ?? '') : (defaults?.daily_budget ?? '')));
   const [bid, setBid] = useState(String(draft ? (draft.default_bid ?? '') : (defaults?.default_bid ?? '')));
   const [strategy, setStrategy] = useState(draft ? (draft.bidding_strategy ?? '') : (defaults?.bidding_strategy ?? ''));
+  const [targetRows, setTargetRows] = useState<DraftTarget[]>(draft?.targets ?? []);
   const [targets, setTargets] = useState(draft?.target_notes ?? '');
   const [notes, setNotes] = useState(draft?.notes ?? '');
   const [targeting, setTargeting] = useState<Targeting>(initialTargeting);
+  const formRef = useRef<HTMLFormElement>(null);
   const targetingRef = useRef<HTMLSelectElement>(null);
   const strategyRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     if (state.error) {
       if (targetingRef.current) targetingRef.current.value = targeting;
       if (strategyRef.current) strategyRef.current.value = strategy;
+      formRef.current?.querySelectorAll<HTMLSelectElement>('[data-target-index]').forEach((select) => {
+        const index = Number(select.dataset.targetIndex);
+        if (targetRows[index]) select.value = targetRows[index].type;
+      });
     }
   });
   const [campaign, setCampaign] = useState(draft?.campaign_name ?? draftName(campaignTemplate ?? '{sku} - {targeting}', initialSku, initialTargeting));
@@ -39,7 +45,8 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     if (groupTemplate && group === draftName(groupTemplate ?? '{sku} - {targeting}', sku, targeting)) setGroup(draftName(groupTemplate ?? '{sku} - {targeting}', next, targeting));
     setSku(next);
   }
-  return <form action={action} className="flex flex-col gap-4 rounded-panel border border-border bg-panel p-5">
+  return <form ref={formRef} action={action} className="flex flex-col gap-4 rounded-panel border border-border bg-panel p-5">
+    <input type="hidden" name="targets" value={JSON.stringify(targetRows)} />
     <input type="hidden" name="campaign_template" value={campaignTemplate ?? ""} /><input type="hidden" name="ad_group_template" value={groupTemplate ?? ""} />
     <input type="hidden" name="id" value={id} /><input type="hidden" name="version" value={draft?.version ?? 0} />
     {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
@@ -49,6 +56,15 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     <label className={label}>Ad group name<input className={input} name="ad_group_name" required maxLength={255} value={group} onChange={(event) => setGroup(event.target.value)} /></label>
     {(campaign.length > 255 || group.length > 255) && <p role="alert" className="text-sm text-red-700">Shorten the generated campaign or ad group name to 255 characters before saving.</p>}
     <label className={label}>Bidding strategy<select ref={strategyRef} className={input} name="bidding_strategy" value={strategy} onChange={(event) => setStrategy(event.target.value)}><option value="">Choose later</option><option value="dynamic-down-only">Dynamic bids, down only</option><option value="dynamic-up-and-down">Dynamic bids, up and down</option><option value="fixed">Fixed bids</option></select></label>
+    <fieldset className="flex min-w-0 flex-col gap-2 border border-border p-3"><legend className="text-sm font-medium">Manual targets</legend>
+      <p className="text-xs text-muted">Add keywords by match type or product ASINs. Targets are saved in the draft for review.</p>
+      {targetRows.map((target, index) => <div className="flex min-w-0 flex-wrap gap-2" key={index}>
+        <select data-target-index={index} aria-label={`Target type ${index + 1}`} className={input} value={target.type} onChange={event => setTargetRows(rows => rows.map((row, i) => i === index ? { ...row, type: event.target.value as DraftTarget['type'] } : row))}><option value="exact">Exact keyword</option><option value="phrase">Phrase keyword</option><option value="broad">Broad keyword</option><option value="asin">Product ASIN</option></select>
+        <input aria-label={`Target value ${index + 1}`} className={`${input} min-w-0 max-w-full`} maxLength={200} value={target.value} onChange={event => setTargetRows(rows => rows.map((row, i) => i === index ? { ...row, value: event.target.value } : row))} />
+        <button type="button" className="underline text-sm" onClick={() => setTargetRows(rows => rows.filter((_, i) => i !== index))}>Remove target {index + 1}</button>
+      </div>)}
+      <button type="button" disabled={targetRows.length >= 50} className="self-start underline text-sm disabled:opacity-50" onClick={() => setTargetRows(rows => [...rows, { type: 'exact', value: '' }])}>Add target</button>
+    </fieldset>
     <label className={label}>Keyword or product target notes<textarea className={input} name="target_notes" maxLength={5000} rows={3} value={targets} onChange={(event) => setTargets(event.target.value)} /></label>
     <label className={label}>Daily budget ($)<input className={input} name="daily_budget" type="number" min="0.01" max="1000000" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} /></label>
     <label className={label}>Default bid ($)<input className={input} name="default_bid" type="number" min="0.01" max="1000000" step="0.01" value={bid} onChange={(event) => setBid(event.target.value)} /></label>
