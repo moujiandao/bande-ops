@@ -1,5 +1,9 @@
 # Ads review and drafts progress
 
+## Standing test and live-data boundary
+
+Brian's instruction applies to all remaining work: use isolated Supabase for every draft save, settings change, sync, migration and browser test. Live verification is limited to authorized Amazon Ads reads, with results stored only in the isolated environment. Do not write to production Supabase or change live Amazon Ads records.
+
 ## 2026-12-09
 
 - Created `feat/ads-review-drafts` from `origin/main` at `0722bff` in an isolated worktree. Copied the untracked growth PRD and source research into the worktree.
@@ -46,3 +50,10 @@
 - Read-only review caught inconsistent metrics and insufficient stock evidence, both corrected with targeted tests. Threshold UI review caught an implication that settings already affected current flags; copy now identifies their future availability.
 - Isolated Supabase Playwright verified threshold save/reload and pending edits on desktop and mobile. A SQL test verified authenticated writes, actor stamp, constraints and anonymous denial. Services were stopped. TypeScript, lint, 634 tests, build and instruction checks passed.
 - Next: obtain approved Ads API access and capture representative responses, implement membership and dated reporting, connect the signal logic and thresholds to the actual product review, then verify full and failed sync paths against Seller Central. The prior product coverage UI remains explicitly unavailable until then.
+
+## Product aggregation checkpoint
+
+- Added a source-independent product-day aggregation contract. It requires complete report coverage, a single marketplace, profile, currency, attribution basis and date range. Missing rows, duplicate product-ad/day identities, invalid dates, mismatched scope, unknown metrics and numeric overflow return unknown. True zero values are retained. Shared campaign budgets are not apportioned to products.
+- Read-only review identified false-zero and mixed-report risks in the initial draft. Corrected both and added regression cases. A follow-up review passed with the explicit remaining gap that no live adapter yet verifies report completeness or reconciliation.
+- Checked the active process environment for the four Ads credential names. All are absent. No live request was made. TypeScript, lint, 637 tests, build and instruction checks passed.
+- Next: build and verify the source adapter using captured authorized Ads responses when credentials are available, wire the persisted thresholds and aggregation into the product review, and perform the requested live reconciliation. All test writes and captured results must use isolated Supabase.
