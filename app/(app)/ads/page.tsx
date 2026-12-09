@@ -6,6 +6,7 @@ import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
 import { syncAdsAction } from './actions';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
+import { SkuForm } from './preferences/sku-form';
 
 /**
  * Ads (Module 2, slices A1 + A2 + A4) — Sponsored Products campaign list with
@@ -43,6 +44,34 @@ function mostRecentSyncedAt(rows: AdsCampaignRow[]): string | null {
 const metricKey = (marketplaceId: string, campaignId: string): string =>
   `${marketplaceId}:${campaignId}`;
 
+type SkuPreference = { sku: string; excluded: boolean; reason: string };
+
+async function readSkuPreferences(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const rows: SkuPreference[] = [];
+  const pageSize = 1000;
+  for (let start = 0; ; start += pageSize) {
+    const result = await supabase.from('ads_sku_preferences').select('sku, excluded, reason', { count: 'exact' }).eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('sku').range(start, start + pageSize - 1);
+    if (result.error) return { data: null, error: result.error };
+    rows.push(...(result.data ?? []));
+    if (result.count === null) return { data: null, error: { message: 'Source row count unavailable.' } };
+    if (rows.length >= result.count) return { data: rows, error: null };
+    if ((result.data ?? []).length < pageSize) return { data: null, error: { message: 'Source returned an incomplete page.' } };
+  }
+}
+
+async function readProducts(supabase: Awaited<ReturnType<typeof createClient>>) {
+  const rows: { sku: string; title: string }[] = [];
+  const pageSize = 1000;
+  for (let start = 0; ; start += pageSize) {
+    const result = await supabase.from('catalog_items').select('sku, title', { count: 'exact' }).eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('sku').range(start, start + pageSize - 1);
+    if (result.error) return { data: null, error: result.error };
+    rows.push(...(result.data ?? []));
+    if (result.count === null) return { data: null, error: { message: 'Source row count unavailable.' } };
+    if (rows.length >= result.count) return { data: rows, error: null };
+    if ((result.data ?? []).length < pageSize) return { data: null, error: { message: 'Source returned an incomplete page.' } };
+  }
+}
+
 type AdsRuleRow = {
   marketplace_id: string;
   acos_target: number;
@@ -57,7 +86,7 @@ export default async function AdsPage() {
   const sessionUser = await loadSessionUser(supabase);
   const isOwner = sessionUser?.role === 'owner';
 
-  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes] = await Promise.all([
+  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, skuPreferencesRes] = await Promise.all([
     supabase
       .from('ads_campaigns')
       .select(
@@ -74,10 +103,12 @@ export default async function AdsPage() {
       .select('marketplace_id, acos_target, updated_at')
       .eq('marketplace_id', DEFAULT_MARKETPLACE.id)
       .maybeSingle(),
-    supabase.from('catalog_items').select('sku, title').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('sku'),
+    readProducts(supabase),
     supabase.from('ads_campaign_drafts').select('id, sku, targeting, campaign_name, updated_at').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('updated_at', { ascending: false }),
+    readSkuPreferences(supabase),
   ]);
 
+  const skuPreferences = new Map((skuPreferencesRes.data ?? []).map((row: {sku: string; excluded: boolean; reason: string}) => [row.sku, row]));
   const { data, error } = campaignsRes;
   const rows = (data ?? []) as AdsCampaignRow[];
 
@@ -160,10 +191,10 @@ export default async function AdsPage() {
       </header>
 
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><div className="flex gap-4"><Link className="text-sm underline" href="/ads/preferences">Campaign naming</Link><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div></div>
         <p className="text-sm text-muted">Product coverage and product-level performance are unavailable until Ads membership and reporting data are synced.</p>
-        {productsRes.error ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Draft</th></tr></thead><tbody>
-          {(productsRes.data ?? []).map((product: {sku: string; title: string}) => <tr key={product.sku} className="border-t border-border"><td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td><td>Unknown</td><td>Unknown</td><td><Link className="underline" href={`/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`}>Create draft</Link></td></tr>)}
+        {productsRes.error ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Eligibility</th><th>Draft</th></tr></thead><tbody>
+          {(productsRes.data ?? []).map((product: {sku: string; title: string}) => <tr key={product.sku} className="border-t border-border"><td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td><td>Unknown</td><td>Unknown</td><td>{skuPreferencesRes.error ? 'Unavailable' : <SkuForm sku={product.sku} excluded={skuPreferences.get(product.sku)?.excluded ?? false} reason={skuPreferences.get(product.sku)?.reason ?? ''} />}</td><td><Link className="underline" href={`/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`}>Create draft</Link></td></tr>)}
         </tbody></table></div>}
         {draftsRes.error ? <p role="alert" className="text-sm">Could not load saved drafts. The draft database migration may be pending.</p> : <div><h3 className="font-medium">Saved drafts</h3>{(draftsRes.data ?? []).length === 0 ? <p className="text-sm text-muted">No saved drafts.</p> : <ul className="mt-2 space-y-2">{(draftsRes.data ?? []).map((draft: {id: string; sku: string; campaign_name: string}) => <li key={draft.id}><Link className="text-sm underline" href={`/ads/drafts/${draft.id}`}>{draft.campaign_name} ({draft.sku})</Link></li>)}</ul>}</div>}
       </section>

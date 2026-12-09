@@ -36,7 +36,7 @@ describe('saveDraft', () => {
     write.eq.mockReturnValue(write); write.select.mockReturnValue(write);
     const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
       sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group',
-      daily_budget: null, default_bid: null, notes: '', version: storedVersion,
+      daily_budget: null, default_bid: null, notes: '', campaign_template: null, ad_group_template: null, version: storedVersion,
     }, error: null }) };
     read.eq.mockReturnValue(read);
     mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, update: () => write, select: () => read }) });

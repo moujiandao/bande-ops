@@ -1,3 +1,5 @@
+import { validateDraftTemplate } from './naming';
+
 export type Targeting = 'automatic' | 'manual';
 
 export interface CampaignDraft {
@@ -12,6 +14,8 @@ export interface CampaignDraft {
   notes: string;
   version: number;
   updated_at: string;
+  campaign_template: string | null;
+  ad_group_template: string | null;
 }
 
 function field(form: FormData, name: string, max: number): string {
@@ -35,12 +39,21 @@ function amount(form: FormData, name: string): number | null {
   return value;
 }
 
+function template(form: FormData, name: string): string | null {
+  const value = form.get(name);
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string') throw new Error('Invalid template.');
+  return validateDraftTemplate(value);
+}
+
 export function parseDraft(form: FormData) {
   const targeting = field(form, 'targeting', 20);
   if (targeting !== 'automatic' && targeting !== 'manual') throw new Error('Invalid targeting.');
   const notes = form.get('notes');
   if (typeof notes !== 'string' || notes.length > 5000) throw new Error('Notes must be at most 5000 characters.');
   return {
+    campaign_template: template(form, 'campaign_template'),
+    ad_group_template: template(form, 'ad_group_template'),
     sku: field(form, 'sku', 200),
     targeting,
     campaign_name: field(form, 'campaign_name', 255),

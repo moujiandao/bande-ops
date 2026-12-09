@@ -30,12 +30,13 @@ export async function saveDraft(_previous: DraftSaveState, form: FormData): Prom
     : db.from('ads_campaign_drafts').update(data).eq('id', id).eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('version', version);
   const result = await query.select('id').maybeSingle();
   if ((result.error && version === 0 && result.error.code === '23505') || (!result.error && !result.data && version > 0)) {
-    const existing = await db.from('ads_campaign_drafts').select('sku, targeting, campaign_name, ad_group_name, daily_budget, default_bid, notes, version')
+    const existing = await db.from('ads_campaign_drafts').select('sku, targeting, campaign_name, ad_group_name, daily_budget, default_bid, notes, campaign_template, ad_group_template, version')
       .eq('id', id).eq('marketplace_id', DEFAULT_MARKETPLACE.id).maybeSingle();
     if (existing.error) return { error: 'Could not verify the previous save. Your edits are still in the form. Try again.' };
     const row = existing.data;
     const same = row && row.version === version + 1 && row.sku === data.sku && row.targeting === data.targeting &&
       row.campaign_name === data.campaign_name && row.ad_group_name === data.ad_group_name &&
+      row.campaign_template === data.campaign_template && row.ad_group_template === data.ad_group_template &&
       (row.daily_budget === null ? null : Number(row.daily_budget)) === data.daily_budget &&
       (row.default_bid === null ? null : Number(row.default_bid)) === data.default_bid && row.notes === data.notes;
     if (!same) return { error: 'This draft changed or was removed. Copy your edits before reloading.' };

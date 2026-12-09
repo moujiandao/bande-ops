@@ -24,3 +24,17 @@
 - Added tests for retries after lost insert and update responses, plus a mounted form test for generated names and preserving edits after a conflict. Retry read failures now have their own error message. Follow-up code review passed with notes, including the need for an authenticated browser run.
 - Added `supabase/tests/0025_ads_campaign_drafts.sql` and passed it against isolated PostgreSQL with Supabase-like roles. This checks authenticated draft writes, version conflict, actor stamping and anonymous denial. The local database was stopped.
 - TypeScript, lint, 616 tests, build and instruction checks passed. The draft page has not yet been verified through an authenticated browser and is not a completed release. Ads membership, reporting, templates, settings, and recommendations still need work.
+
+## Isolated browser checkpoint
+
+- Started a separate local Supabase project on ports 57521/57522, applied all migrations, and created a test staff user and catalog product. Playwright confirmed unauthenticated `/ads` redirects to login, then exercised product to draft, save and reload with real server actions and Supabase on desktop and at 390×844. Mobile also confirmed the explicit unavailable coverage/performance message and generated manual campaign name, with no page-level horizontal overflow.
+- An initial mobile attempt timed out because the browser was already signed in and `/login` redirected; navigating directly to Ads succeeded. The test used an empty membership/reporting state, not a simulated failed sync. Owner/staff comparison and the completed Ads review journey remain unverified. Test services were stopped and local test data removed with the Supabase instance.
+- Next: implement membership/report ingestion from captured external responses when access is available, plus configurable thresholds, eligibility and naming, then verify complete and failed sync paths. The existing UI explicitly reports unavailable data until then.
+
+## Naming and eligibility checkpoint
+
+- Added shared campaign and ad-group templates with `{sku}` and `{targeting}` fields, saved template snapshots on drafts, and per-SKU exclusions with a reason. Existing drafts without snapshots retain their names when fields change. Product and preference reads page through the source and fail visibly on an incomplete page.
+- Review caught literal replacement edge cases, missing saved-template snapshots, truncated eligibility lists and unhelpful exclusion errors. Corrected these and added focused tests. Read-only reviewers passed the revised naming and eligibility logic with a note that pagination deserves dedicated regression tests.
+- Playwright against isolated Supabase verified saving templates, exclusion validation and persistence, new draft naming, saved-template behavior after reload, and restoring eligibility at 390×844 and 1440×900. No page-level overflow was observed. Local services and data were stopped and removed.
+- Isolated PostgreSQL verified preference RLS, actor stamping and exclusion reason constraints. Full TypeScript, lint, 626 tests, production build and instruction checks passed. Migrations 0025/0026 overlap numbers used on the unmerged Product Research branch; coordinate migration numbering when integrating both branches.
+- Remaining: live membership and dated performance sources, product aggregation, mature waste and budget signals, configurable thresholds, evidence and release acceptance. Live Ads credentials and captured responses remain unavailable in the checked environments.
