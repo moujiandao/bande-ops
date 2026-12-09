@@ -70,3 +70,17 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 - Read-only review identified retry and form-reset gaps. Added tests for populated retry reconciliation, reopening existing values and repeated failed saves, and preserved both select fields after errors. Follow-up review passed.
 - Authenticated desktop and mobile Playwright runs against isolated Supabase saved and reopened the new fields with no page-level overflow. Services were stopped. TypeScript, lint, 643 tests, build and instruction checks passed.
 - Remaining draft work includes structured targets, evidence-backed keyword discovery and saved default strategies. Product review still needs real membership/report sources, freshness verification and live reconciliation.
+
+## Pagination investigation
+
+- Fetched `origin` and confirmed the branch remains seven commits ahead and zero behind current `origin/main` (`0722bff`).
+- Added and tested a paginated-read helper for changing counts and failed pages. Read-only review found a remaining same-count insert/delete race in offset pagination: a SKU can be skipped across requests while the reported count stays constant. Reverted the incomplete helper. Existing product and SKU preference pagination has this unresolved race and cannot establish a complete snapshot under concurrent changes.
+- Next: implement and test a consistent database snapshot for these reads in isolated Supabase, preserving RLS and testing datasets above the API row limit. This is independent of the pending Ads credentials. Continue source integration once authorized credentials and captured responses are available.
+
+## Consistent product snapshot
+
+- Replaced the two offset-paginated catalog and exclusion reads with one security-invoker SQL statement. It uses one database snapshot and returns a scalar JSON array, avoiding PostgREST's row limit. A failed or malformed RPC leaves product data unavailable.
+- Isolated PostgreSQL regression checks covered 1,201 products, exclusion mapping, marketplace separation, and authenticated versus anonymous function access. The first local run needed the catalog read grant that Supabase supplies by default. A real isolated Supabase/PostgREST RPC returned all 1,201 rows, and an authenticated mobile browser showed the exclusion on the final product. Local services were stopped.
+- Read-only code review passed with a note to verify PostgREST, which the subsequent isolated API test did. TypeScript, lint, 643 tests, production build and instruction checks passed. A full 1,201-row page took approximately four seconds to render in the local development server; pagination for presentation may be needed as the catalog grows.
+- Remaining: live Ads membership and performance ingestion, connecting product review and thresholds, failed-sync visibility, complete desktop/mobile review flow, and Seller Central reconciliation. Credentials remain pending.
+- The initial commit hook failed on a malformed generated `.next/dev/types/validator.ts` after development-server use. Clearing the generated `.next` directory and rerunning TypeScript, lint, all 643 tests, build and instruction checks passed. Retry the commit with hooks enabled.
