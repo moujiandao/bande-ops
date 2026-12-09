@@ -20,6 +20,14 @@ describe('saveDraft', () => {
     await expect(saveDraft({ error: null }, form('0'))).rejects.toThrow('unauthenticated');
     expect(mocks.createClient).not.toHaveBeenCalled();
   });
+  it.each(['owner', 'staff'])('allows an authenticated %s to save a draft', async (role) => {
+    mocks.requireUser.mockResolvedValue({ role });
+    const write = { select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: { id: '7028d254-f4a2-4e62-af4a-79eff809128e' }, error: null }) };
+    write.select.mockReturnValue(write);
+    mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write }) });
+    await saveDraft({ error: null }, form('0'));
+    expect(mocks.redirect).toHaveBeenCalledWith('/ads/drafts/7028d254-f4a2-4e62-af4a-79eff809128e');
+  });
   it('preserves a concurrent edit by reporting the conflict', async () => {
     const query = { eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
     query.eq.mockReturnValue(query); query.select.mockReturnValue(query);

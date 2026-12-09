@@ -108,3 +108,9 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 - Read-only review found direct database validation, retry reconciliation and failed-form-reset gaps. Added database constraints and focused regression tests, then obtained a passing follow-up review. Isolated PostgreSQL checked direct malformed writes and targeting constraints.
 - Authenticated isolated Supabase browser checks saved and reopened a phrase keyword and ASIN on mobile, then removed a target and saved on desktop. The first browser attempt used a nonmatching label selector; the corrected selector passed. The mobile check exposed target-editor overflow, which was fixed and rechecked. Test services were stopped.
 - TypeScript, lint, all 653 tests, production build and instruction checks passed. Keyword suggestions, existing target conflicts and product performance still need verified Ads sources.
+
+## Owner and staff verification
+
+- Added an isolated Supabase SQL regression test using distinct owner and staff profiles. The owner creates a draft and exclusion, staff can read and edit the shared draft and see the exclusion, and the owner sees the staff edit. Anonymous draft reads are denied. All test data rolls back.
+- Added server-action regression cases for owner and staff draft saves. Authenticated browser testing with separate isolated accounts confirmed an owner-created draft can be edited by staff, staff do not see the campaign pause control, and the owner does. No Amazon action was executed. Isolated services were stopped.
+- TypeScript, lint, 655 tests, build and instruction checks passed. Live Ads source access, real report ingestion, full review and Seller Central reconciliation remain open.
