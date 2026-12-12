@@ -9,6 +9,7 @@ import { readCoverageSnapshot, reviewCoverage, type CoverageSnapshot } from '@/l
 import { getDataSourceMode } from '@/lib/env/mode';
 import { readProductReport, type ProductReportSnapshot } from '@/lib/ads/product-report-snapshot';
 import { productReview } from '@/lib/ads/product-review';
+import { readBudgetReview } from '@/lib/ads/budget-review';
 import { syncAdsAction } from './actions';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
@@ -66,6 +67,14 @@ const reportMessages = {
   unavailable: 'Product reporting data could not be loaded.',
   incomplete: 'The product report is incomplete. Performance and recommendations are unavailable.',
 };
+const budgetMessages = {
+  missing: 'No campaign budget evidence has been synced.',
+  unavailable: 'Campaign budget evidence could not be loaded.',
+  incomplete: 'Campaign budget evidence is incomplete.',
+  provisional: 'Attribution was still settling when the campaign report was pulled.',
+  stale: 'Campaign budget evidence is stale.',
+  unconfigured: 'Set the ACOS target below and configure out-of-budget days in Ads preferences. Budget review requires at least two days.',
+};
 
 type AdsRuleRow = {
   marketplace_id: string;
@@ -104,6 +113,20 @@ async function loadProductReport(): Promise<ProductReportSnapshot> {
   }
 }
 
+async function loadBudgetSnapshot(): Promise<{ data: unknown; readAt: number }> {
+  const profileId = process.env.ADS_PROFILE_ID?.trim();
+  if (!profileId) return { data: null, readAt: Date.now() };
+  try {
+    const result = await createAdminClient().from('ads_budget_review_snapshots')
+      .select('status, currency, attribution_basis, start_date, end_date, window_closed_at, synced_at, expires_at, mature_after, campaigns')
+      .eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('profile_id', profileId)
+      .eq('source', getDataSourceMode().ads).maybeSingle();
+    return { data: result.error ? undefined : result.data, readAt: Date.now() };
+  } catch {
+    return { data: undefined, readAt: Date.now() };
+  }
+}
+
 function money(cents: number | null | undefined) {
   return cents == null ? 'Unknown' : usd.format(cents / 100);
 }
@@ -116,7 +139,7 @@ export default async function AdsPage() {
   const sessionUser = await loadSessionUser(supabase);
   const isOwner = sessionUser?.role === 'owner';
 
-  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, membership, report, thresholdsRes] = await Promise.all([
+  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, membership, report, thresholdsRes, budgetSnapshot] = await Promise.all([
     supabase
       .from('ads_campaigns')
       .select(
@@ -137,8 +160,9 @@ export default async function AdsPage() {
     supabase.from('ads_campaign_drafts').select('id, sku, targeting, campaign_name, updated_at').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('updated_at', { ascending: false }),
     sessionUser ? loadMembershipCoverage() : Promise.resolve<CoverageSnapshot>({ state: 'unavailable' }),
     sessionUser ? loadProductReport() : Promise.resolve<ProductReportSnapshot>({ state: 'unavailable' }),
-    supabase.from('ads_review_thresholds').select('min_waste_spend, min_waste_clicks')
+    supabase.from('ads_review_thresholds').select('min_waste_spend, min_waste_clicks, min_out_of_budget_days')
       .eq('marketplace_id', DEFAULT_MARKETPLACE.id).maybeSingle(),
+    sessionUser ? loadBudgetSnapshot() : undefined,
   ]);
 
   const products = Array.isArray(productsRes.data) ? productsRes.data as ProductSnapshot[] : [];
@@ -176,8 +200,12 @@ export default async function AdsPage() {
     minWasteSpend: thresholdsRes.error ? null : thresholdsRes.data?.min_waste_spend ?? null,
     minWasteClicks: thresholdsRes.error ? null : thresholdsRes.data?.min_waste_clicks ?? null,
     targetAcos: ruleRes.error ? null : acosTarget,
-    minOutOfBudgetDays: null,
+    minOutOfBudgetDays: thresholdsRes.error ? null : thresholdsRes.data?.min_out_of_budget_days ?? null,
   };
+  const campaignMirror = error ? null : new Map(rows
+    .filter(row => row.marketplace_id === DEFAULT_MARKETPLACE.id)
+    .map(row => [row.campaign_id, row]));
+  const budgetReview = readBudgetReview(budgetSnapshot?.data, budgetSnapshot?.readAt ?? 0, thresholds, campaignMirror);
   const productRows = products.map(product => {
     const { coverage, missing } = reviewCoverage(product.sku, product.excluded, membership);
     const review = 'scope' in report ? productReview({
@@ -295,6 +323,33 @@ export default async function AdsPage() {
           })}
         </tbody></table></div>}
         {draftsRes.error ? <p role="alert" className="text-sm">Could not load saved drafts. The draft database migration may be pending.</p> : <div><h3 className="font-medium">Saved drafts</h3>{(draftsRes.data ?? []).length === 0 ? <p className="text-sm text-muted">No saved drafts.</p> : <ul className="mt-2 space-y-2">{(draftsRes.data ?? []).map((draft: {id: string; sku: string; campaign_name: string}) => <li key={draft.id}><Link className="text-sm underline" href={`/ads/drafts/${draft.id}`}>{draft.campaign_name} ({draft.sku})</Link></li>)}</ul>}</div>}
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
+        <div>
+          <h2 className="text-lg font-semibold">Campaign budget review</h2>
+          <p className="text-sm text-muted">Review efficient campaigns that repeatedly ran out of budget and have stock to support more demand.</p>
+        </div>
+        {budgetReview.state !== 'current' ? <p className="text-sm text-muted">
+          {budgetReview.state === 'unconfigured' && (ruleRes.error || thresholdsRes.error)
+            ? 'Budget review targets could not be loaded.' : budgetMessages[budgetReview.state]}
+        </p> : <>
+          <p className="text-sm text-muted">
+            {budgetReview.startDate} to {budgetReview.endDate} ({budgetReview.attributionBasis}, USD).
+            Ranked by out-of-budget days, then by attributed sales.
+          </p>
+          {budgetReview.candidates.length === 0 ? <p className="text-sm text-muted">No campaigns qualified based on the available evidence.</p> :
+            <ul className="divide-y divide-border">{budgetReview.candidates.map(campaign => (
+              <li key={campaign.campaignId} className="py-3">
+                <p className="break-words text-sm font-medium">{campaign.name}</p>
+                <p className="text-sm text-muted">
+                  {campaign.outOfBudgetDays} out-of-budget days reported by Amazon · {percent.format(campaign.costCents / campaign.salesCents)} ACOS against {productTarget} target · {money(campaign.dailyBudgetCents)} daily budget
+                </p>
+                <p className="text-xs text-muted">Stock supported additional demand for {campaign.skuCount} advertised {campaign.skuCount === 1 ? 'SKU' : 'SKUs'} as of <time dateTime={campaign.stockCheckedAt}>{formatTimestamp(campaign.stockCheckedAt)}</time>.</p>
+              </li>
+            ))}</ul>}
+          {budgetReview.insufficient > 0 && <p className="text-xs text-muted">Budget or stock evidence was insufficient for {budgetReview.insufficient} {budgetReview.insufficient === 1 ? 'campaign' : 'campaigns'}.</p>}
+        </>}
       </section>
 
       {/* ACOS target editor (operational, user-authored). Drives 'high-acos'. */}
