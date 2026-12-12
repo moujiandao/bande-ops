@@ -243,3 +243,16 @@ The first source step is to confirm the authorized US Ads profile through the ap
 ## Release handoff
 
 - [BLOCKED.md](BLOCKED.md) records the missing source inputs, the acceptance criteria they prevent verifying, and the first isolated action after access is available. The worktree retains the uncommitted capture slice for review against actual responses.
+
+## Amazon Ads authorization follow-up
+
+- On December 12, 2026, the registered [privacy notice](https://bande-ops.vercel.app/privacy) became publicly accessible. The Bande Ops Login with Amazon profile has an allowed return URL and the Amazon Ads application has the campaign-management scope assigned. Advertiser consent and a usable refresh token for the intended US seller account remain unverified.
+- Rechecked the current process, the primary checkout's `.env` and `.env.local`, and the Release 1 checkout for the capture runner's `ADS_*` variables. None supplied the required credentials or the expected profile, seller, or report identifiers. No secret values were printed and no Ads request was made.
+- Fetched `origin/main`. The privacy-only commit adds the public notice and its proxy matcher and tests. Its paths do not overlap with the Ads release or the uncommitted capture work. The live reconciliation remains unverified. After advertiser consent is available through an approved local secret source, verify the US profile and capture the existing completed report and comparable Seller Central evidence using isolated Supabase.
+
+## Product ad details
+
+- The product review expands current membership evidence into product-ad, ad-group and campaign IDs and configuration states. It keeps unresolved parent IDs out of the display and detects repeated ad IDs across the full snapshot, including contradictions between SKUs. Records without entity IDs still support the existing coverage display, with an explicit notice when their details cannot be shown.
+- Read-only review caught the original parent-link and cross-SKU duplicate issues. Both were fixed and passed follow-up review. [Regressions](app/(app)/ads/product-membership-details.test.tsx) cover distinct entity states, missing and duplicate IDs, and suppression of unverified parents.
+- Authenticated Playwright at 390 and 1,440 pixels verified that each SKU reveals only its own ads, hides an unverified parent, and still opens, saves and reopens a manual draft from the coverage gap. Signed-out visits redirected. With the same isolated membership snapshot marked incomplete, both widths hid details and coverage-gap actions while retaining generic draft creation.
+- Lint, all 725 tests, instruction checks, production build and explicit TypeScript checking passed. The browser run used internally normalized observations in isolated Supabase. The real profile, report, existing targets and negatives, and search-term suggestions remain unverified.

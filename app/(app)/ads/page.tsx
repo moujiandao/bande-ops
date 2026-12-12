@@ -14,6 +14,7 @@ import { syncAdsAction } from './actions';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
 import { SkuForm } from './preferences/sku-form';
+import { groupProductMemberships, ProductMembershipDetails } from './product-membership-details';
 
 /**
  * Ads (Module 2, slices A1 + A2 + A4) — Sponsored Products campaign list with
@@ -206,6 +207,7 @@ export default async function AdsPage() {
     .filter(row => row.marketplace_id === DEFAULT_MARKETPLACE.id)
     .map(row => [row.campaign_id, row]));
   const budgetReview = readBudgetReview(budgetSnapshot?.data, budgetSnapshot?.readAt ?? 0, thresholds, campaignMirror);
+  const membershipsBySku = groupProductMemberships(membership.state === 'current' ? membership.memberships : []);
   const productRows = products.map(product => {
     const { coverage, missing } = reviewCoverage(product.sku, product.excluded, membership);
     const review = 'scope' in report ? productReview({
@@ -297,7 +299,10 @@ export default async function AdsPage() {
             return (
               <tr key={product.sku} className="border-t border-border">
                 <td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td>
-                <td>{coverageLabels[coverage]}</td>
+                <td>
+                  {coverageLabels[coverage]}
+                  <ProductMembershipDetails evidence={membershipsBySku.get(product.sku)} />
+                </td>
                 <td>{performance?.costCents == null ? 'Unknown' : <dl className="min-w-36 space-y-1 text-xs tabular-nums">
                   <div><dt className="inline">Spend </dt><dd className="inline">{money(performance.costCents)}</dd></div>
                   <div><dt className="inline">Attributed sales </dt><dd className="inline">{money(performance.salesCents)}</dd></div>
