@@ -67,15 +67,17 @@ function makeAdminMock(failTable?: string) {
     admin: { from } as unknown as RunFullSyncDeps['admin'],
     from,
     upsert,
+    sourceRunInsert,
   };
 }
 
 describe('runFullSync', () => {
   it('refreshes catalog, FBA inventory, AWD inventory, velocity, and ads mirrors in one run', async () => {
-    const { admin, from } = makeAdminMock();
+    const { admin, from, sourceRunInsert } = makeAdminMock();
 
     const counts = await runFullSync({
       amazonClient: new FakeAmazonClient(),
+      amazonSourceMode: 'fake',
       adsClient: new FakeAdsClient(),
       admin,
     });
@@ -95,6 +97,11 @@ describe('runFullSync', () => {
         'ads_campaign_metrics',
       ]),
     );
+
+    expect(sourceRunInsert.mock.calls.flatMap(([row]) => row.data_source_mode ? [row] : [])).toEqual([
+      expect.objectContaining({ source: 'fba_inventory', data_source_mode: 'fake' }),
+      expect.objectContaining({ source: 'fba_ledger', data_source_mode: 'fake' }),
+    ]);
 
     // Counts reflect the seeded fakes.
     expect(counts).toEqual({

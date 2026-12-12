@@ -1,3 +1,4 @@
+import type { SourceMode } from '@/lib/env/mode';
 import type { AmazonClient } from '@/lib/amazon/client';
 import { DEFAULT_MARKETPLACE, type Marketplace } from '@/lib/amazon/types';
 import {
@@ -27,6 +28,7 @@ export interface SyncInventoryDeps {
   admin: SyncWriter;
   /** Marketplace to sync. Defaults to US. */
   marketplace?: Marketplace;
+  sourceMode?: SourceMode;
 }
 
 export interface SyncInventoryResult {
@@ -55,6 +57,7 @@ export async function syncInventory(
     admin: deps.admin,
     source: 'fba_inventory',
     marketplaceId: marketplace.id,
+    sourceMode: deps.sourceMode,
   });
 
   try {

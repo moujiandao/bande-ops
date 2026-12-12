@@ -121,10 +121,11 @@ async function loadBudgetSnapshot(): Promise<{ data: unknown; readAt: number }> 
   const profileId = process.env.ADS_PROFILE_ID?.trim();
   if (!profileId) return { data: null, readAt: Date.now() };
   try {
-    const result = await createAdminClient().from('ads_budget_review_snapshots')
-      .select('status, currency, attribution_basis, start_date, end_date, window_closed_at, synced_at, expires_at, mature_after, campaigns')
-      .eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('profile_id', profileId)
-      .eq('source', getDataSourceMode().ads).maybeSingle();
+    const result = await createAdminClient().rpc('ads_budget_review_snapshot', {
+      p_marketplace_id: DEFAULT_MARKETPLACE.id,
+      p_profile_id: profileId,
+      p_source: getDataSourceMode().ads,
+    });
     return { data: result.error ? undefined : result.data, readAt: Date.now() };
   } catch {
     return { data: undefined, readAt: Date.now() };
@@ -357,7 +358,7 @@ export default async function AdsPage() {
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div>
           <h2 className="text-lg font-semibold">Campaign budget review</h2>
-          <p className="text-sm text-muted">Review efficient campaigns that repeatedly ran out of budget and have stock to support more demand.</p>
+          <p className="text-sm text-muted">Review efficient campaigns that repeatedly ran out of budget and have fulfillable stock above their reorder points.</p>
         </div>
         {budgetReview.state !== 'current' ? <p className="text-sm text-muted">
           {budgetReview.state === 'unconfigured' && (ruleRes.error || thresholdsRes.error)
@@ -375,7 +376,7 @@ export default async function AdsPage() {
                   {campaign.minimumDays ? `At least ${campaign.outOfBudgetDays} out-of-budget days from Amazon’s dated averages` :
                     `${campaign.outOfBudgetDays} out-of-budget days reported by Amazon`} · {percent.format(campaign.costCents / campaign.salesCents)} ACOS against {productTarget} target · {money(campaign.dailyBudgetCents)} daily budget
                 </p>
-                <p className="text-xs text-muted">Stock supported additional demand for {campaign.skuCount} advertised {campaign.skuCount === 1 ? 'SKU' : 'SKUs'} as of <time dateTime={campaign.stockCheckedAt}>{formatTimestamp(campaign.stockCheckedAt)}</time>.</p>
+                <p className="text-xs text-muted">Fulfillable stock was above the saved reorder point for {campaign.skuCount} advertised {campaign.skuCount === 1 ? 'SKU' : 'SKUs'} as of <time dateTime={campaign.stockCheckedAt}>{formatTimestamp(campaign.stockCheckedAt)}</time>.</p>
               </li>
             ))}</ul>}
           {budgetReview.insufficient > 0 && <p className="text-xs text-muted">Budget or stock evidence was insufficient for {budgetReview.insufficient} {budgetReview.insufficient === 1 ? 'campaign' : 'campaigns'}.</p>}

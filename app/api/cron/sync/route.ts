@@ -3,6 +3,7 @@ import { getAmazonClient } from '@/lib/amazon';
 import { getAdsClient } from '@/lib/ads';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { runFullSync } from '@/lib/cron/sync-all';
+import { getDataSourceMode } from '@/lib/env/mode';
 import { isAuthorizedCronRequest } from '@/lib/cron/auth';
 
 /**
@@ -35,6 +36,7 @@ export async function GET(request: Request): Promise<Response> {
   // client is shared across all mirror writes, mirroring the manual actions.
   const counts = await runFullSync({
     amazonClient: getAmazonClient(),
+    amazonSourceMode: getDataSourceMode().amazon,
     adsClient: getAdsClient(),
     admin: createAdminClient(),
   });

@@ -1,3 +1,4 @@
+import type { SourceMode } from '@/lib/env/mode';
 import type { AmazonClient } from '@/lib/amazon/client';
 import { DEFAULT_MARKETPLACE, type Marketplace } from '@/lib/amazon/types';
 import {
@@ -67,6 +68,7 @@ export interface SyncFbaLedgerVelocityDeps {
   >;
   admin: SyncWriter;
   marketplace?: Marketplace;
+  sourceMode?: SourceMode;
   now?: Date;
 }
 
@@ -96,6 +98,7 @@ export async function syncFbaLedgerVelocity(
     admin: deps.admin,
     source: 'fba_ledger',
     marketplaceId: marketplace.id,
+    sourceMode: deps.sourceMode,
   });
 
   try {

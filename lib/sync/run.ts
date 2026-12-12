@@ -1,3 +1,5 @@
+import type { SourceMode } from '@/lib/env/mode';
+
 type SyncError = { message: string } | null;
 
 export type SyncTable = {
@@ -30,6 +32,7 @@ export interface SyncAttemptInput {
   admin: SyncWriter;
   source: SourceName;
   marketplaceId: string;
+  sourceMode?: SourceMode;
 }
 
 export interface SyncSuccessInput extends SyncAttemptInput {
@@ -55,6 +58,7 @@ export async function recordSyncAttempt(input: SyncAttemptInput): Promise<string
       marketplace_id: input.marketplaceId,
       status: 'running',
       started_at: startedAt,
+      ...(input.sourceMode && { data_source_mode: input.sourceMode }),
     })
     .select('id')
     .single();

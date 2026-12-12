@@ -1,3 +1,4 @@
+import type { SourceMode } from '@/lib/env/mode';
 import { syncCatalog, type SyncCatalogDeps } from '@/lib/catalog/sync';
 import { syncAwdInventory, type SyncAwdInventoryDeps } from '@/lib/awd/sync';
 import { syncInventory, type SyncInventoryDeps } from '@/lib/inventory/sync';
@@ -64,6 +65,7 @@ type FullSyncWriter = SyncCatalogDeps['admin'];
 export interface RunFullSyncDeps {
   /** SP-API source of truth (catalog + inventory). FakeAmazonClient in tests. */
   amazonClient: FullSyncAmazonClient;
+  amazonSourceMode?: SourceMode;
   /** Advertising source of truth (campaigns + metrics). FakeAdsClient in tests. */
   adsClient: FullSyncAdsClient;
   /** Service-role Supabase client (bypasses RLS) for the mirror writes. */
@@ -106,11 +108,12 @@ export async function runFullSync(
   const { amazonClient, adsClient, admin } = deps;
 
   const catalog = await syncCatalog({ client: amazonClient, admin });
-  const inventory = await syncInventory({ client: amazonClient, admin });
+  const inventory = await syncInventory({ client: amazonClient, admin, sourceMode: deps.amazonSourceMode });
   const awdInventory = await syncAwdInventory({ client: amazonClient, admin });
   const velocity = await syncFbaLedgerVelocity({
     client: amazonClient,
     admin,
+    sourceMode: deps.amazonSourceMode,
   });
   const shipmentEvidence = await syncShipmentEvidence({ client: amazonClient, admin });
   const adsCampaigns = await syncCampaigns({ client: adsClient, admin });
