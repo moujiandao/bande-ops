@@ -4,6 +4,8 @@ The Ads page refreshes live US product-ad coverage and [reads the configured exi
 
 ## Evidence
 
+The [consolidated audit](PROGRESS.md#consolidated-release-candidate-audit) passed all 789 application tests, 19 isolated Supabase SQL suites and the combined desktop/mobile workflows. The budget card withheld the recommendation without FBA inputs and qualified the example after simulated stock and demand were added.
+
 - The [live US membership capture](PROGRESS.md#live-us-membership-capture) confirms Medical Basics US authorization and successful paginated Sponsored Products reads.
 - The [isolated browser journey](PROGRESS.md#coverage-snapshots-in-product-review) passed for staff on mobile and owner on desktop. It verified opening a draft from an internal coverage gap, saving, reopening, and suppressing gap actions after an incomplete snapshot. [Product review](PROGRESS.md#dated-product-performance) and [campaign budgets](PROGRESS.md#campaign-budget-review) were also tested with internal evidence. Those checks do not establish live account behavior.
 - The [daily report refresh](PROGRESS.md#daily-product-report-refresh) verified live dashboard ingestion for November 15–21, 2026. An authenticated user can refresh the approved existing report. A newer report must be separately made available to advance the reporting dates.
