@@ -14,6 +14,16 @@ function form(): FormData {
 }
 
 describe('campaign draft input', () => {
+  it('accepts a complete evidence range and rejects partial, impossible or reversed dates', () => {
+    const input = form();
+    expect(parseDraft(input)).toMatchObject({ evidence_start: null, evidence_end: null });
+    input.set('evidence_start', '2026-02-01'); input.set('evidence_end', '2026-02-28');
+    expect(parseDraft(input)).toMatchObject({ evidence_start: '2026-02-01', evidence_end: '2026-02-28' });
+    for (const [start, end] of [['2026-02-01', ''], ['2026-02-30', '2026-03-01'], ['2026-03-01', '2026-02-01']]) {
+      input.set('evidence_start', start); input.set('evidence_end', end);
+      expect(() => parseDraft(input)).toThrow('evidence');
+    }
+  });
   it('preserves optional amounts as unknown and parses entered currency', () => {
     expect(parseDraft(form())).toMatchObject({ daily_budget: 12.5, default_bid: null });
   });

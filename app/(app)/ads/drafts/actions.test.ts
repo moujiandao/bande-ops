@@ -44,7 +44,7 @@ describe('saveDraft', () => {
     write.eq.mockReturnValue(write); write.select.mockReturnValue(write);
     const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
       sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group',
-      daily_budget: null, default_bid: null, notes: '', bidding_strategy: null, target_notes: '', targets: [], campaign_template: null, ad_group_template: null, version: storedVersion,
+      daily_budget: null, default_bid: null, notes: '', evidence_start: null, evidence_end: null, bidding_strategy: null, target_notes: '', targets: [], campaign_template: null, ad_group_template: null, version: storedVersion,
     }, error: null }) };
     read.eq.mockReturnValue(read);
     mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, update: () => write, select: () => read }) });
@@ -56,7 +56,7 @@ describe('saveDraft', () => {
     write.select.mockReturnValue(write);
     const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
       sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: null, default_bid: null,
-      notes: '', bidding_strategy: 'fixed', target_notes: same ? 'exact: term' : 'changed', targets: [], campaign_template: null, ad_group_template: null, version: 1,
+      notes: '', evidence_start: null, evidence_end: null, bidding_strategy: 'fixed', target_notes: same ? 'exact: term' : 'changed', targets: [], campaign_template: null, ad_group_template: null, version: 1,
     }, error: null }) };
     read.eq.mockReturnValue(read);
     mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, select: () => read }) });
@@ -70,7 +70,7 @@ describe('saveDraft', () => {
     write.select.mockReturnValue(write);
     const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
       sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: null, default_bid: null,
-      notes: '', bidding_strategy: null, target_notes: '', targets: [{ type: 'phrase', value: same ? 'notes' : 'other' }], campaign_template: null, ad_group_template: null, version: 1,
+      notes: '', evidence_start: null, evidence_end: null, bidding_strategy: null, target_notes: '', targets: [{ type: 'phrase', value: same ? 'notes' : 'other' }], campaign_template: null, ad_group_template: null, version: 1,
     }, error: null }) };
     read.eq.mockReturnValue(read);
     mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, select: () => read }) });
@@ -82,5 +82,18 @@ describe('saveDraft', () => {
     const input = form('0'); input.set('daily_budget', '0');
     expect((await saveDraft({ error: null }, input)).error).toContain('positive');
     expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+  it.each([true, false])('reconciles retries only if evidence dates match (%s)', async (same) => {
+    const write = { select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { code: '23505' } }) };
+    write.select.mockReturnValue(write);
+    const read = { eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: {
+      sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: null, default_bid: null,
+      notes: '', evidence_start: '2026-01-01', evidence_end: same ? '2026-01-31' : '2026-01-30', bidding_strategy: null, target_notes: '', targets: [], campaign_template: null, ad_group_template: null, version: 1,
+    }, error: null }) };
+    read.eq.mockReturnValue(read);
+    mocks.createClient.mockResolvedValue({ from: () => ({ insert: () => write, select: () => read }) });
+    const input = form('0'); input.set('evidence_start', '2026-01-01'); input.set('evidence_end', '2026-01-31');
+    const result = await saveDraft({ error: null }, input);
+    if (same) expect(mocks.redirect).toHaveBeenCalled(); else expect(result.error).toContain('changed');
   });
 });

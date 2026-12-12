@@ -14,6 +14,8 @@ export interface CampaignDraft {
   daily_budget: number | null;
   default_bid: number | null;
   notes: string;
+  evidence_start: string | null;
+  evidence_end: string | null;
   bidding_strategy: string | null;
   target_notes: string;
   targets: DraftTarget[];
@@ -83,7 +85,19 @@ export function parseDraft(form: FormData) {
   if (strategy !== null && strategy !== '' && strategy !== 'dynamic-down-only' && strategy !== 'dynamic-up-and-down' && strategy !== 'fixed') throw new Error('Invalid bidding strategy.');
   const targetNotes = form.get('target_notes');
   if (targetNotes !== null && (typeof targetNotes !== 'string' || targetNotes.length > 5000)) throw new Error('Targets must be at most 5000 characters.');
+  const dates = ['evidence_start', 'evidence_end'].map((name) => {
+    const value = form.get(name);
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Enter valid evidence dates.');
+    const parsed = new Date(`${value}T00:00:00Z`);
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value || value.startsWith('0000')) throw new Error('Enter valid evidence dates.');
+    return value;
+  });
+  const [evidenceStart, evidenceEnd] = dates;
+  if (Boolean(evidenceStart) !== Boolean(evidenceEnd) || (evidenceStart && evidenceEnd && evidenceStart > evidenceEnd)) throw new Error('Enter an evidence start and end date in order.');
   return {
+    evidence_start: evidenceStart,
+    evidence_end: evidenceEnd,
     targets: parseTargets(form, targeting),
     bidding_strategy: strategy || null,
     target_notes: targetNotes || '',

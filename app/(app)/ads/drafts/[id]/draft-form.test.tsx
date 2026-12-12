@@ -15,6 +15,19 @@ function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: string
 }
 
 describe('draft form', () => {
+  it('reopens evidence dates and preserves edits after a failed save', async () => {
+    const container = document.createElement('div'); document.body.append(container);
+    const root = createRoot(container);
+    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU', targeting: 'manual', campaign_name: 'Saved', ad_group_name: 'Saved', daily_budget: null, default_bid: null, notes: 'Source', evidence_start: '2026-01-01', evidence_end: '2026-01-31', bidding_strategy: null, target_notes: '', targets: [], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: null, ad_group_template: null };
+    await act(async () => root.render(<DraftForm draft={draft} id={draft.id} initialSku={draft.sku} initialTargeting={draft.targeting} campaignTemplate={null} groupTemplate={null} />));
+    const start = container.querySelector<HTMLInputElement>('[name=evidence_start]')!;
+    const end = container.querySelector<HTMLInputElement>('[name=evidence_end]')!;
+    expect(start.value).toBe('2026-01-01'); expect(end.value).toBe('2026-01-31');
+    await act(async () => { setInput(end, '2026-02-01'); container.querySelector('form')!.requestSubmit(); });
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('changed');
+    expect(start.value).toBe('2026-01-01'); expect(end.value).toBe('2026-02-01');
+    await act(async () => root.unmount()); container.remove();
+  });
   it('updates generated names and preserves edits when save reports a conflict', async () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
@@ -47,7 +60,7 @@ describe('draft form', () => {
   ])('updates reopened names using %s', async (_label, template, existing, expected) => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
-    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU-1', targeting: 'manual', campaign_name: existing, ad_group_name: existing, daily_budget: null, default_bid: null, notes: '', bidding_strategy: 'fixed', target_notes: 'saved target', targets: [], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: template, ad_group_template: template };
+    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU-1', targeting: 'manual', campaign_name: existing, ad_group_name: existing, daily_budget: null, default_bid: null, notes: '', evidence_start: null, evidence_end: null, bidding_strategy: 'fixed', target_notes: 'saved target', targets: [], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: template, ad_group_template: template };
     await act(async () => root.render(<DraftForm draft={draft} id={draft.id} initialSku={draft.sku} initialTargeting={draft.targeting} campaignTemplate={draft.campaign_template} groupTemplate={draft.ad_group_template} />));
     expect(container.querySelector<HTMLSelectElement>('[name=bidding_strategy]')!.value).toBe('fixed');
     expect(container.querySelector<HTMLTextAreaElement>('[name=target_notes]')!.value).toBe('saved target');
@@ -68,7 +81,7 @@ describe('draft form', () => {
     await act(async () => root.unmount()); container.remove();
     const oldContainer = document.createElement('div'); document.body.append(oldContainer);
     const oldRoot = createRoot(oldContainer);
-    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU', targeting: 'manual', campaign_name: 'Saved', ad_group_name: 'Saved', daily_budget: null, default_bid: 1, notes: '', bidding_strategy: null, target_notes: '', targets: [], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: null, ad_group_template: null };
+    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU', targeting: 'manual', campaign_name: 'Saved', ad_group_name: 'Saved', daily_budget: null, default_bid: 1, notes: '', evidence_start: null, evidence_end: null, bidding_strategy: null, target_notes: '', targets: [], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: null, ad_group_template: null };
     await act(async () => oldRoot.render(<DraftForm draft={draft} id={draft.id} initialSku={draft.sku} initialTargeting={draft.targeting} campaignTemplate={null} groupTemplate={null} defaults={defaults} />));
     expect(oldContainer.querySelector<HTMLInputElement>('[name=daily_budget]')!.value).toBe('');
     expect(oldContainer.querySelector<HTMLInputElement>('[name=default_bid]')!.value).toBe('1');
@@ -79,7 +92,7 @@ describe('draft form', () => {
   it('preserves a saved target type and value after repeated errors', async () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
-    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU', targeting: 'manual', campaign_name: 'Saved', ad_group_name: 'Saved', daily_budget: null, default_bid: null, notes: '', bidding_strategy: null, target_notes: '', targets: [{ type: 'phrase', value: 'notes' }], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: null, ad_group_template: null };
+    const draft: CampaignDraft = { id: '7028d254-f4a2-4e62-af4a-79eff809128e', marketplace_id: 'US', sku: 'SKU', targeting: 'manual', campaign_name: 'Saved', ad_group_name: 'Saved', daily_budget: null, default_bid: null, notes: '', evidence_start: null, evidence_end: null, bidding_strategy: null, target_notes: '', targets: [{ type: 'phrase', value: 'notes' }], version: 1, updated_at: '2026-01-01T00:00:00Z', campaign_template: null, ad_group_template: null };
     await act(async () => root.render(<DraftForm draft={draft} id={draft.id} initialSku={draft.sku} initialTargeting={draft.targeting} campaignTemplate={null} groupTemplate={null} />));
     const type = container.querySelector<HTMLSelectElement>('[aria-label="Target type 1"]')!;
     const value = container.querySelector<HTMLInputElement>('[aria-label="Target value 1"]')!;

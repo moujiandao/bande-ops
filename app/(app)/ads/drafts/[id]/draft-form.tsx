@@ -17,6 +17,8 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
   const [targetRows, setTargetRows] = useState<DraftTarget[]>(draft?.targets ?? []);
   const [targets, setTargets] = useState(draft?.target_notes ?? '');
   const [notes, setNotes] = useState(draft?.notes ?? '');
+  const [evidenceStart, setEvidenceStart] = useState(draft?.evidence_start ?? '');
+  const [evidenceEnd, setEvidenceEnd] = useState(draft?.evidence_end ?? '');
   const [targeting, setTargeting] = useState<Targeting>(initialTargeting);
   const formRef = useRef<HTMLFormElement>(null);
   const targetingRef = useRef<HTMLSelectElement>(null);
@@ -68,7 +70,10 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     <label className={label}>Keyword or product target notes<textarea className={input} name="target_notes" maxLength={5000} rows={3} value={targets} onChange={(event) => setTargets(event.target.value)} /></label>
     <label className={label}>Daily budget ($)<input className={input} name="daily_budget" type="number" min="0.01" max="1000000" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} /></label>
     <label className={label}>Default bid ($)<input className={input} name="default_bid" type="number" min="0.01" max="1000000" step="0.01" value={bid} onChange={(event) => setBid(event.target.value)} /></label>
-    <label className={label}>Notes and evidence<textarea className={input} name="notes" maxLength={5000} rows={4} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
+    <label className={label}>Rationale and evidence source<textarea className={input} name="notes" maxLength={5000} rows={4} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
+    <p className="text-xs text-muted">Optional: record the dates covered by the evidence you used. These dates are entered by you and are not verified against an Ads report.</p>
+    <label className={label}>Evidence start date<input className={input} name="evidence_start" type="date" value={evidenceStart} onChange={(event) => setEvidenceStart(event.target.value)} /></label>
+    <label className={label}>Evidence end date<input className={input} name="evidence_end" type="date" value={evidenceEnd} onChange={(event) => setEvidenceEnd(event.target.value)} /></label>
     {draft && <p className="text-xs text-muted">Last saved {new Date(draft.updated_at).toLocaleString('en-US')}.</p>}
     <button disabled={pending || campaign.length > 255 || group.length > 255} className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50" type="submit">{pending ? 'Saving…' : 'Save draft'}</button>
   </form>;

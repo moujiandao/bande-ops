@@ -135,3 +135,9 @@ Brian's instruction applies to all remaining work: use isolated Supabase for eve
 - Read-only review caught stale overwrites, retry ambiguity and a form-version race. Added version-checked writes, exact retry reconciliation and a stable action-state version, with targeted tests. Follow-up review passed. Isolated PostgreSQL verified privileges, actor stamping, constraints and stale updates.
 - Authenticated isolated Supabase browser checks verified the 40% calculation, consecutive saves, and a two-editor conflict preserving unsaved inputs on mobile and desktop. The first repeated-save browser attempt exposed stale success feedback; it was corrected and rechecked. Local services were stopped. TypeScript, lint, 665 tests, build and instruction checks passed.
 - The authorized Ads credentials and captured reports remain necessary to use these costs in product-level review and reconcile results with Seller Central.
+
+## Draft evidence dates
+
+- Added an optional operator-entered date range alongside draft rationale and evidence source. Dates must both be valid and ordered; the interface explicitly says the dates are not verified against an Ads report. Existing drafts retain an empty range.
+- Read-only review requested form and database coverage; added both and the follow-up review passed. Isolated Supabase verified valid, missing, partial and reversed ranges. An authenticated browser saved and reopened dates on mobile and desktop. Isolated services and test data were stopped and removed.
+- TypeScript, lint, all 669 tests, build and instruction checks passed. Ads membership/report ingestion, product-level review, and live Seller Central reconciliation remain open pending authorized credentials and captured responses.
