@@ -9,6 +9,27 @@ import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
 
 export type DraftSaveState = { error: string | null };
 
+export type CampaignNameCheck = { campaign: boolean | null; draft: boolean | null } | null;
+
+/** Advisory exact-name lookup against the current workspace's saved records. */
+export async function checkCampaignName(name: string, draftId: string): Promise<CampaignNameCheck> {
+  await requireUser();
+  const candidate = typeof name === 'string' ? name.trim() : '';
+  if (!candidate || candidate.length > 255 || typeof draftId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draftId)) return null;
+
+  const db = await createClient();
+  const marketplace = DEFAULT_MARKETPLACE.id;
+  const [campaign, draft] = await Promise.all([
+    db.from('ads_campaigns').select('campaign_id').eq('marketplace_id', marketplace).eq('name', candidate).limit(1).maybeSingle(),
+    db.from('ads_campaign_drafts').select('id').eq('marketplace_id', marketplace).eq('campaign_name', candidate).neq('id', draftId).limit(1).maybeSingle(),
+  ]);
+  return {
+    campaign: campaign.error ? null : Boolean(campaign.data),
+    draft: draft.error ? null : Boolean(draft.data),
+  };
+}
+
 export async function saveDraft(_previous: DraftSaveState, form: FormData): Promise<DraftSaveState> {
   await requireUser();
   const id = String(form.get('id') ?? '');

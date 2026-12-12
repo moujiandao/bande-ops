@@ -5,13 +5,41 @@ vi.mock('@/lib/auth/guard', () => ({ requireUser: mocks.requireUser }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
-import { saveDraft } from './actions';
+import { checkCampaignName, saveDraft } from './actions';
 
 function form(version: string): FormData {
   const result = new FormData();
   for (const [key, value] of Object.entries({ id: '7028d254-f4a2-4e62-af4a-79eff809128e', version, sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: '', default_bid: '', notes: '' })) result.set(key, value);
   return result;
 }
+
+describe('checkCampaignName', () => {
+  const id = '7028d254-f4a2-4e62-af4a-79eff809128e';
+  beforeEach(() => { vi.resetAllMocks(); mocks.requireUser.mockResolvedValue({ role: 'staff' }); });
+
+  it('requires authentication before querying saved names', async () => {
+    mocks.requireUser.mockRejectedValue(new Error('unauthenticated'));
+    await expect(checkCampaignName('Name', id)).rejects.toThrow('unauthenticated');
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it('scopes exact name matches to the marketplace, excludes the current draft and retains failed reads', async () => {
+    function lookup(result: { data: unknown; error: unknown }) {
+      return {
+        select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        neq: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue(result),
+      };
+    }
+    const campaigns = lookup({ data: { campaign_id: 'existing' }, error: null });
+    const drafts = lookup({ data: null, error: { message: 'read failed' } });
+    mocks.createClient.mockResolvedValue({ from: (table: string) => table === 'ads_campaigns' ? campaigns : drafts });
+    await expect(checkCampaignName(' Name ', id)).resolves.toEqual({ campaign: true, draft: null });
+    expect(campaigns.eq.mock.calls).toEqual([['marketplace_id', 'ATVPDKIKX0DER'], ['name', 'Name']]);
+    expect(drafts.eq.mock.calls).toEqual([['marketplace_id', 'ATVPDKIKX0DER'], ['campaign_name', 'Name']]);
+    expect(drafts.neq).toHaveBeenCalledWith('id', id);
+  });
+});
 
 describe('saveDraft', () => {
   beforeEach(() => { vi.resetAllMocks(); mocks.requireUser.mockResolvedValue({ role: 'staff' }); });

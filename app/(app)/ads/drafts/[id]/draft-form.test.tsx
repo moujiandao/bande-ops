@@ -3,7 +3,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../actions', () => ({ saveDraft: async () => ({ error: 'This draft changed. Copy your edits.' }) }));
+const mocks = vi.hoisted(() => ({ checkCampaignName: vi.fn() }));
+vi.mock('../actions', () => ({
+  checkCampaignName: mocks.checkCampaignName,
+  saveDraft: async () => ({ error: 'This draft changed. Copy your edits.' }),
+}));
 import { DraftForm } from './draft-form';
 import type { CampaignDraft } from '@/lib/ads/drafts';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -15,6 +19,25 @@ function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: string
 }
 
 describe('draft form', () => {
+  it('ignores a name result after an edit and reports a partial lookup as unavailable', async () => {
+    const container = document.createElement('div'); document.body.append(container);
+    const root = createRoot(container);
+    let completeCheck!: (value: { campaign: boolean; draft: null }) => void;
+    mocks.checkCampaignName.mockImplementationOnce(() => new Promise(resolve => { completeCheck = resolve; }));
+    mocks.checkCampaignName.mockResolvedValueOnce({ campaign: true, draft: null });
+    await act(async () => root.render(<DraftForm draft={null} id="7028d254-f4a2-4e62-af4a-79eff809128e" initialSku="SKU" initialTargeting="automatic" campaignTemplate="{sku} {targeting}" groupTemplate="{sku} {targeting}" />));
+    const button = Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Check campaign name')!;
+    await act(async () => button.click());
+    await act(async () => setInput(container.querySelector<HTMLInputElement>('[name=campaign_name]')!, 'New name'));
+    await act(async () => completeCheck({ campaign: true, draft: null }));
+    expect(container.querySelector('[role=status]')).toBeNull();
+    await act(async () => button.click());
+    expect(container.querySelector('[role=status]')?.textContent).toContain('already uses this name');
+    expect(container.querySelector('[role=status]')?.textContent).toContain('Could not check all saved data');
+    expect(container.querySelector('[role=status]')?.textContent).not.toContain('No exact match');
+    await act(async () => root.unmount()); container.remove();
+  });
+
   it('reopens evidence dates and preserves edits after a failed save', async () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
