@@ -163,3 +163,15 @@ The first source step is to confirm the authorized US Ads profile through the ap
 - [Isolated database checks](supabase/tests/0036_ads_review_economics.sql) verified the complete, partial and missing cases, marketplace separation and anonymous denial. The earlier 1,201-product snapshot regression also passed.
 - Authenticated Playwright at 390 and 1,440 pixels verified a 25% account target, a 40% break-even ACOS for a costed product, and unknown values for the uncosted SKU and missing performance. The first browser assertion accidentally matched both product names by substring. The corrected selector passed. Isolated services were stopped and test data removed.
 - Read-only review passed with a note about non-finite targets. The new summary renders a non-finite target as unavailable.
+
+## Membership reads in progress
+
+- Reused the existing scoped Ads transport for raw campaign, ad-group and product-ad list pages. The reader carries the environment, profile, requested states and the collection interval. It rejects missing lists, repeated IDs or tokens, changing supplied totals and final counts that disagree with a supplied total.
+- The regression tests cover a profile mismatch before network I/O and an HTTP failure through the scoped campaign list transport. Static review flagged the remaining absence of captured pagination success and partial-response cases. The changes remain uncommitted pending that review evidence.
+- Next: verify the configured profile is the intended US seller account, collect the actual pages in isolated Supabase and verify their contents, pagination and state coverage. Only then use that evidence to validate SKU coverage and connect it to the review page.
+
+## Product-ad association
+
+- [Normalized membership tests](lib/ads/membership.test.ts) cover explicit SKU matching, a unique ASIN, conflicting identifiers, repeated ad IDs, and contradictory parent links. The join stores the campaign, group and ad IDs for later review.
+- Static review found that reading every catalog row can still leave unknown ASINs or omit seller SKUs. ASIN-only matching now requires both a catalog known to cover the seller SKU universe for the marketplace and known ASINs across that catalog. The FBA-derived mirror alone cannot establish that coverage.
+- The join works on normalized rows. Live membership reads, account and marketplace verification, and dashboard wiring remain open.
