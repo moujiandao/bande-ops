@@ -10,11 +10,13 @@ import { getDataSourceMode } from '@/lib/env/mode';
 import { readProductReport, type ProductReportSnapshot } from '@/lib/ads/product-report-snapshot';
 import { productReview } from '@/lib/ads/product-review';
 import { readBudgetReview } from '@/lib/ads/budget-review';
-import { syncAdsAction } from './actions';
+import { refreshAdsMembershipAction, syncAdsAction } from './actions';
+import { configuredMembershipAccount } from '@/lib/ads/membership-sync';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
 import { SkuForm } from './preferences/sku-form';
 import { groupProductMemberships, ProductMembershipDetails } from './product-membership-details';
+import { RefreshCoverageButton } from './refresh-coverage-button';
 
 /**
  * Ads (Module 2, slices A1 + A2 + A4) — Sponsored Products campaign list with
@@ -90,7 +92,7 @@ async function loadMembershipCoverage(): Promise<CoverageSnapshot> {
     // Stored snapshots can include old profiles. Only the configured profile
     // and source may be served, so direct authenticated table access is denied.
     const result = await createAdminClient().from('ads_membership_snapshots')
-      .select('status, synced_at, expires_at, memberships')
+      .select('status, synced_at, expires_at, memberships, last_complete_at')
       .eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('profile_id', profileId)
       .eq('source', getDataSourceMode().ads).maybeSingle();
     return result.error ? { state: 'unavailable' } : readCoverageSnapshot(result.data, Date.now());
@@ -283,9 +285,20 @@ export default async function AdsPage() {
 
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><div className="flex gap-4"><Link className="text-sm underline" href="/ads/preferences">Ads preferences</Link><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div></div>
+        {sessionUser && configuredMembershipAccount() && getDataSourceMode().ads === 'production' && (
+          <form action={refreshAdsMembershipAction}>
+            <RefreshCoverageButton />
+          </form>
+        )}
         <p className="text-sm text-muted">{membership.state === 'current'
           ? <>Enabled campaign coverage as of <time dateTime={membership.syncedAt}>{formatTimestamp(membership.syncedAt)}</time>.</>
           : coverageMessages[membership.state]}</p>
+        {membership.state === 'incomplete' && membership.attemptAt && (
+          <p className="text-sm text-muted">
+            Last attempt <time dateTime={membership.attemptAt}>{formatTimestamp(membership.attemptAt)}</time>.
+            {membership.lastCompleteAt && <> Last complete snapshot <time dateTime={membership.lastCompleteAt}>{formatTimestamp(membership.lastCompleteAt)}</time>.</>}
+          </p>
+        )}
         <p className="text-sm text-muted">{'scope' in report
           ? `Product report: ${report.scope.startDate} to ${report.scope.endDate} (${report.scope.attributionBasis}, USD). ${report.state === 'stale' ? (report.mature ? 'Stale. Recommendations are unavailable.' : 'Stale and provisional. Recommendations are unavailable.') : report.state === 'provisional' ? 'Provisional. Attribution was still settling when this report was pulled.' : 'Mature zero-purchase spend is shown first.'}`
           : reportMessages[report.state]}</p>

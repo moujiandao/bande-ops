@@ -7,7 +7,8 @@ import {
   waitBeforeRetry,
   type RetryDelayReporter,
 } from '../http/retry';
-import { getAdsConfig } from './config';
+import { getAdsConfig, type AdsConfig } from './config';
+import { DEFAULT_MARKETPLACE } from './types';
 import type { Campaign, CampaignMetrics, CampaignState } from './types';
 import { parseV3Campaign } from './v3';
 
@@ -78,6 +79,28 @@ const ADS_LWA_SCOPE = 'advertising::campaign_management';
  */
 const SP_CAMPAIGN_V3_MEDIA_TYPE = 'application/vnd.spCampaign.v3+json';
 
+const MEMBERSHIP_LISTS = {
+  campaigns: { path: '/sp/campaigns/list', mediaType: SP_CAMPAIGN_V3_MEDIA_TYPE, id: 'campaignId' },
+  adGroups: { path: '/sp/adGroups/list', mediaType: 'application/vnd.spAdGroup.v3+json', id: 'adGroupId' },
+  productAds: { path: '/sp/productAds/list', mediaType: 'application/vnd.spProductAd.v3+json', id: 'adId' },
+} as const;
+
+type MembershipEntity = keyof typeof MEMBERSHIP_LISTS;
+const MEMBERSHIP_STATES = ['ENABLED', 'PAUSED', 'ARCHIVED'] as const;
+
+export interface CaptureAccount {
+  profileId: string;
+  sellerAccountId: string;
+  source: 'sandbox' | 'production';
+}
+
+interface AdsProfileResponse {
+  profileId?: unknown;
+  countryCode?: unknown;
+  currencyCode?: unknown;
+  accountInfo?: { id?: unknown; type?: unknown; marketplaceStringId?: unknown };
+}
+
 /** How many campaigns to request per page on the v3 list endpoint. */
 const LIST_PAGE_SIZE = 100;
 
@@ -121,6 +144,9 @@ const REPORT_POLL_MAX_ATTEMPTS = 60; // ~5 min ceiling
 
 interface RequestOptions {
   method?: string;
+  captureSignal?: AbortSignal;
+  /** Profile discovery is authenticated but does not require a profile scope. */
+  omitProfileScope?: true;
   /** Path beginning with '/', appended to the Advertising API host. */
   path: string;
   query?: Record<string, string | string[] | undefined>;
@@ -174,8 +200,14 @@ export class AdsApiClient implements AdsClient {
   }
 
   private cachedToken: CachedToken | null = null;
+  private config?: AdsConfig;
   /** Coalesce concurrent refreshes so we don't hammer LWA on a cold cache. */
   private inFlightToken: Promise<string> | null = null;
+
+  private getConfig(): AdsConfig {
+    // The cached token and all pages read by this client share one config.
+    return this.config ??= getAdsConfig();
+  }
 
   private isFresh(token: CachedToken | null): token is CachedToken {
     return token !== null && Date.now() < token.expiresAt;
@@ -185,21 +217,21 @@ export class AdsApiClient implements AdsClient {
    * Return a valid LWA access token, refreshing from cache when stale.
    * Concurrent callers share a single in-flight refresh.
    */
-  private async getAccessToken(): Promise<string> {
+  private async getAccessToken(signal?: AbortSignal): Promise<string> {
     if (this.isFresh(this.cachedToken)) {
       return this.cachedToken.accessToken;
     }
     if (this.inFlightToken) {
       return this.inFlightToken;
     }
-    this.inFlightToken = this.fetchAccessToken().finally(() => {
+    this.inFlightToken = this.fetchAccessToken(signal).finally(() => {
       this.inFlightToken = null;
     });
     return this.inFlightToken;
   }
 
-  private async fetchAccessToken(): Promise<string> {
-    const config = getAdsConfig();
+  private async fetchAccessToken(signal?: AbortSignal): Promise<string> {
+    const config = this.getConfig();
 
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
@@ -215,6 +247,8 @@ export class AdsApiClient implements AdsClient {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
       cache: 'no-store',
+      signal,
+      ...(signal ? { redirect: 'error' } : {}),
     });
 
     if (!res.ok) {
@@ -239,12 +273,11 @@ export class AdsApiClient implements AdsClient {
   }
 
   /**
-   * Profile-scoped, retrying request against the Advertising API host. Every
-   * request carries Authorization: Bearer + the Amazon-Advertising-API-ClientId
-   * and Amazon-Advertising-API-Scope (profile id) headers.
+   * Retrying request against the Advertising API host. All entity requests
+   * carry the configured profile scope; profile discovery can omit it.
    */
   private async request<T>(opts: RequestOptions): Promise<T> {
-    const config = getAdsConfig();
+    const config = this.getConfig();
     const url = buildUrl(config.host, opts.path, opts.query);
     const method = opts.method ?? 'GET';
     const hasBody = opts.body !== undefined;
@@ -256,16 +289,17 @@ export class AdsApiClient implements AdsClient {
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      opts.captureSignal?.throwIfAborted();
       // Refresh token each attempt in case a long backoff outlived the token.
-      const accessToken = await this.getAccessToken();
+      const accessToken = await this.getAccessToken(opts.captureSignal);
 
       const headers: Record<string, string> = {
         authorization: `Bearer ${accessToken}`,
         'Amazon-Advertising-API-ClientId': config.clientId,
-        'Amazon-Advertising-API-Scope': config.profileId,
         accept,
         'user-agent': USER_AGENT,
       };
+      if (!opts.omitProfileScope) headers['Amazon-Advertising-API-Scope'] = config.profileId;
       // Only set Content-Type when we actually send a body.
       if (hasBody) {
         headers['content-type'] = opts.mediaType ?? 'application/json';
@@ -278,8 +312,11 @@ export class AdsApiClient implements AdsClient {
           headers,
           body: serializedBody,
           cache: 'no-store',
+          signal: opts.captureSignal,
+          ...(opts.captureSignal ? { redirect: 'error' } : {}),
         });
       } catch (err) {
+        opts.captureSignal?.throwIfAborted();
         // Network/transport error: retry while attempts remain.
         lastError = err;
         if (attempt < MAX_RETRIES) {
@@ -341,6 +378,96 @@ export class AdsApiClient implements AdsClient {
     } while (nextToken);
 
     return campaigns;
+  }
+
+  private async verifyCaptureAccount(expected: CaptureAccount, signal: AbortSignal) {
+    const { profileId, useSandbox } = this.getConfig();
+    const source = useSandbox ? 'sandbox' : 'production';
+    if (profileId !== expected.profileId) throw new Error('Ads capture profile does not match the expected profile.');
+    if (source !== expected.source) throw new Error('Ads capture environment does not match the expected environment.');
+    if (!/^[1-9]\d*$/.test(profileId) || !Number.isSafeInteger(Number(profileId)) || !expected.sellerAccountId.trim()) {
+      throw new Error('Ads capture requires an exact profile ID and an expected seller account.');
+    }
+    const profile = await this.request<AdsProfileResponse | null>({
+      path: `/v2/profiles/${profileId}`,
+      omitProfileScope: true,
+      captureSignal: signal,
+    });
+    if (profile?.profileId !== Number(profileId) || profile.countryCode !== DEFAULT_MARKETPLACE.countryCode ||
+        profile.currencyCode !== 'USD' || profile.accountInfo?.type !== 'seller' ||
+        profile.accountInfo.id !== expected.sellerAccountId || profile.accountInfo.marketplaceStringId !== DEFAULT_MARKETPLACE.id) {
+      throw new Error('Ads profile does not match the expected US seller account.');
+    }
+    return { profileId, source, marketplaceId: DEFAULT_MARKETPLACE.id, profile } as const;
+  }
+
+  /**
+   * Read raw Sponsored Products membership pages for an approved US seller.
+   * The result is transport evidence; an empty list is not a coverage verdict.
+   * Keep raw profile and list responses in the isolated capture store.
+   */
+  async readMembershipPages(expected: CaptureAccount) {
+    const signal = AbortSignal.timeout(120_000);
+    const scope = await this.verifyCaptureAccount(expected, signal);
+    const startedAt = new Date().toISOString();
+    // Keep these sequential on the same client to share the token and avoid a
+    // burst of requests against one profile.
+    const campaigns = await this.readMembershipList('campaigns', signal);
+    const adGroups = await this.readMembershipList('adGroups', signal);
+    const productAds = await this.readMembershipList('productAds', signal);
+    return {
+      ...scope,
+      stateFilter: MEMBERSHIP_STATES, startedAt, finishedAt: new Date().toISOString(),
+      campaigns, adGroups, productAds,
+    } as const;
+  }
+
+  private async readMembershipList(entity: MembershipEntity, signal: AbortSignal): Promise<unknown[]> {
+    const { path, mediaType, id } = MEMBERSHIP_LISTS[entity];
+    const pages: unknown[] = [];
+    const ids = new Set<string>();
+    const tokens = new Set<string>();
+    let nextToken: string | undefined;
+    let total: number | undefined;
+    do {
+      const page = await this.request<Record<string, unknown> | null>({
+        method: 'POST',
+        path,
+        mediaType,
+        captureSignal: signal,
+        body: {
+          maxResults: LIST_PAGE_SIZE,
+          stateFilter: { include: MEMBERSHIP_STATES },
+          ...(nextToken ? { nextToken } : {}),
+        },
+      });
+      const rows = page?.[entity];
+      if (!page || !Array.isArray(rows)) throw new Error(`Ads membership response is missing its ${entity} list.`);
+      for (const row of rows) {
+        const identifier: unknown = row?.[id];
+        if (typeof identifier !== 'string' || !identifier.trim() || ids.has(identifier)) {
+          throw new Error(`Ads membership response has an invalid or repeated ${entity} identifier.`);
+        }
+        ids.add(identifier);
+      }
+      if (page.totalResults !== undefined) {
+        const count = page.totalResults;
+        if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 ||
+            (total !== undefined && count !== total)) {
+          throw new Error(`Ads membership total is invalid or changed for ${entity}.`);
+        }
+        total = count;
+      }
+      const token = page.nextToken;
+      if (token !== undefined && (typeof token !== 'string' || !token.trim() || tokens.has(token) || rows.length === 0)) {
+        throw new Error(`Ads membership pagination did not advance for ${entity}.`);
+      }
+      nextToken = token;
+      if (nextToken) tokens.add(nextToken);
+      pages.push(page);
+    } while (nextToken);
+    if (total !== undefined && ids.size !== total) throw new Error(`Ads membership count does not match the reported total for ${entity}.`);
+    return pages;
   }
 
   /**

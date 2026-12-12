@@ -1,10 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getAdsClient } from '@/lib/ads';
+import { AdsApiClient, getAdsClient } from '@/lib/ads';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { syncCampaigns, syncCampaignMetrics } from '@/lib/ads/sync';
 import { requireUser } from '@/lib/auth/guard';
+import { getDataSourceMode } from '@/lib/env/mode';
+import { configuredMembershipAccount, syncAdsMembership } from '@/lib/ads/membership-sync';
 
 /**
  * Server action that triggers an Ads campaign sync from the /ads page.
@@ -28,5 +30,18 @@ export async function syncAdsAction(): Promise<void> {
   await syncCampaigns({ client, admin });
   await syncCampaignMetrics({ client, admin });
 
+  revalidatePath('/ads');
+}
+
+export async function refreshAdsMembershipAction(): Promise<void> {
+  await requireUser();
+  const account = configuredMembershipAccount();
+  if (!account || getDataSourceMode().ads !== 'production') return;
+  const admin = createAdminClient();
+  await syncAdsMembership({
+    account,
+    client: new AdsApiClient(),
+    publish: snapshot => admin.rpc('ads_record_membership_refresh', snapshot),
+  });
   revalidatePath('/ads');
 }

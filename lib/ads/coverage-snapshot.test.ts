@@ -29,4 +29,13 @@ describe('coverage snapshots', () => {
     expect(reads.map(row => row.state)).toEqual(['missing', 'incomplete', 'incomplete', 'stale', 'unavailable', 'unavailable']);
     for (const read of reads) expect(reviewCoverage('SKU', false, read)).toEqual({ coverage: 'unknown', missing: [] });
   });
+
+  it('keeps the latest incomplete attempt distinct from the last complete capture', () => {
+    const incomplete = { ...snapshot, status: 'incomplete', last_complete_at: '2026-12-09T00:00:00Z' };
+    expect(readCoverageSnapshot(incomplete, now)).toEqual({
+      state: 'incomplete', attemptAt: snapshot.synced_at, lastCompleteAt: incomplete.last_complete_at,
+    });
+    expect(readCoverageSnapshot({ ...incomplete, last_complete_at: '2026-12-10T10:00:00Z' }, now))
+      .toMatchObject({ state: 'incomplete', lastCompleteAt: undefined });
+  });
 });

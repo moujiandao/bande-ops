@@ -6,13 +6,14 @@ vi.mock('./config', () => ({
     clientId: 'ads-client-id',
     clientSecret: 'ads-client-secret',
     refreshToken: 'ads-refresh-token',
-    profileId: 'profile-1',
+    profileId: '123456789',
     useSandbox: true,
     host: 'ads.test',
   })),
 }));
 
 import { AdsApiClient } from './client';
+import { getAdsConfig } from './config';
 
 /** LWA token response, served for the token exchange that precedes each call. */
 function tokenResponse(): Response {
@@ -45,6 +46,34 @@ afterEach(() => {
 });
 
 describe('AdsApiClient', () => {
+  const expected = { profileId: '123456789', sellerAccountId: 'test-account', source: 'sandbox' } as const;
+
+  it.each([
+    [{ ...expected, profileId: '987654321' }, 'expected profile'],
+    [{ ...expected, source: 'production' as const }, 'expected environment'],
+    [{ ...expected, sellerAccountId: ' ' }, 'expected seller account'],
+  ] as const)('rejects mismatched membership scope before making any request', async (account, message) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new AdsApiClient().readMembershipPages(account)).rejects.toThrow(message);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stops on a Profiles HTTP failure without requesting any membership pages', async () => {
+    vi.mocked(getAdsConfig).mockClear();
+    const fetchMock = routed([new Response(null, { status: 403 })]);
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new AdsApiClient().readMembershipPages(expected)).rejects.toThrow(/403/);
+    const requests = fetchMock.mock.calls.filter((call) => !String(call[0]).includes('api.amazon.com'));
+    expect(requests).toHaveLength(1);
+    expect(getAdsConfig).toHaveBeenCalledTimes(1);
+    const [url, options] = requests[0] as [URL, RequestInit];
+    expect(new URL(url).pathname).toBe('/v2/profiles/123456789');
+    expect(options.method).toBe('GET');
+    expect(options.headers).toMatchObject({ 'Amazon-Advertising-API-ClientId': 'ads-client-id' });
+    expect(options.headers).not.toHaveProperty('Amazon-Advertising-API-Scope');
+  });
+
   it('sends a descriptive User-Agent to the Advertising API', async () => {
     const fetchMock = routed([response({ campaigns: [] })]);
     vi.stubGlobal('fetch', fetchMock);

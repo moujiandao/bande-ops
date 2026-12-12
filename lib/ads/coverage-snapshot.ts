@@ -1,8 +1,15 @@
 import { productCoverage, type Coverage, type ProductAdMembership } from './coverage';
 
 export type CoverageSnapshot =
-  | { state: 'missing' | 'unavailable' | 'incomplete' | 'stale' }
+  | { state: 'missing' | 'unavailable' | 'stale' }
+  | { state: 'incomplete'; attemptAt?: string; lastCompleteAt?: string }
   | { state: 'current'; syncedAt: string; memberships: ProductAdMembership[] };
+
+function validTimestamp(value: unknown, now: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && timestamp <= now ? value : undefined;
+}
 
 function knownState(value: unknown): boolean {
   return value === null || value === 'enabled' || value === 'paused' || value === 'archived';
@@ -19,8 +26,13 @@ function isMembership(value: unknown): value is ProductAdMembership {
 export function readCoverageSnapshot(value: unknown, now: number): CoverageSnapshot {
   if (value === null) return { state: 'missing' };
   if (typeof value !== 'object' || !value) return { state: 'unavailable' };
-  const { status, synced_at, expires_at, memberships } = value as Record<string, unknown>;
-  if (status === 'incomplete') return { state: 'incomplete' };
+  const { status, synced_at, expires_at, memberships, last_complete_at } = value as Record<string, unknown>;
+  if (status === 'incomplete') {
+    const attemptAt = validTimestamp(synced_at, now);
+    return { state: 'incomplete', attemptAt, lastCompleteAt: attemptAt
+      ? validTimestamp(last_complete_at, Date.parse(attemptAt))
+      : undefined };
+  }
   if (status !== 'complete' || typeof synced_at !== 'string' || typeof expires_at !== 'string' ||
       !Array.isArray(memberships) || !memberships.every(isMembership)) return { state: 'unavailable' };
   if (memberships.length === 0) return { state: 'incomplete' };
