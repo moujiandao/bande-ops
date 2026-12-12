@@ -48,6 +48,20 @@ afterEach(() => {
 describe('AdsApiClient', () => {
   const expected = { profileId: '123456789', sellerAccountId: 'test-account', source: 'sandbox' } as const;
 
+  it('rejects malformed report IDs or dates before making any request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new AdsApiClient();
+    const account = { ...expected, source: 'production' as const };
+    for (const report of [
+      { reportId: '../../profiles', startDate: '2026-12-01', endDate: '2026-12-02' },
+      { reportId: 'report', startDate: '2026-02-30', endDate: '2026-03-01' },
+    ]) {
+      await expect(client.readExistingProductReport(account, report)).rejects.toThrow('valid expected date range');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ ...expected, profileId: '987654321' }, 'expected profile'],
     [{ ...expected, source: 'production' as const }, 'expected environment'],
