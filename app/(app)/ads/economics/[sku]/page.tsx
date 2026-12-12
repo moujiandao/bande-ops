@@ -14,7 +14,7 @@ export default async function EconomicsPage({ params }: { params: Promise<{ sku:
   return <div className="mx-auto flex max-w-2xl flex-col gap-5">
     <Link href="/ads" className="text-sm text-muted underline">Back to Ads</Link>
     <header><h1 className="text-2xl font-semibold">Product economics</h1><p className="text-sm text-muted">{sku}</p></header>
-    <section className="rounded-panel border border-border bg-panel p-4"><h2 className="font-semibold">Saved break-even ACOS</h2><p className="mt-1 text-lg">{ratio === null ? 'Unknown' : `${(ratio * 100).toFixed(1)}%`}</p><p className="text-sm text-muted">Based on the saved per-unit assumptions below. This threshold will be used when product-level Ads review is connected.</p></section>
+    <section className="rounded-panel border border-border bg-panel p-4"><h2 className="font-semibold">Saved break-even ACOS</h2><p className="mt-1 text-lg">{ratio === null ? 'Unknown' : `${(ratio * 100).toFixed(1)}%`}</p><p className="text-sm text-muted">Based on the saved per-unit assumptions below.</p></section>
     <EconomicsForm sku={sku} initial={values} version={result.data?.version ?? 0} />
   </div>;
 }

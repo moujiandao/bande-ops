@@ -156,3 +156,10 @@ Use this table against the [PRD testing decisions](issues/ops-growth-prd.md#test
 | TypeScript, lint, tests, build and agent instructions | **Passed for `f948cd9`.** All 669 tests passed, including the final commit hook run. Re-run on the release candidate. |
 
 The first source step is to confirm the authorized US Ads profile through the approved local credential source, then capture scoped membership and dated report responses through the existing client into the isolated environment. Obtain the matching Seller Central views or exports for the same profile, dates and attribution basis before recording reconciliation. Keep the release incomplete until these checks pass.
+
+## Economics on product review
+
+- The product table shows the saved break-even ACOS for each SKU, alongside the account target. Missing costs remain unknown. Coverage and observed performance still require Ads membership and reports.
+- [Isolated database checks](supabase/tests/0036_ads_review_economics.sql) verified the complete, partial and missing cases, marketplace separation and anonymous denial. The earlier 1,201-product snapshot regression also passed.
+- Authenticated Playwright at 390 and 1,440 pixels verified a 25% account target, a 40% break-even ACOS for a costed product, and unknown values for the uncosted SKU and missing performance. The first browser assertion accidentally matched both product names by substring. The corrected selector passed. Isolated services were stopped and test data removed.
+- Read-only review passed with a note about non-finite targets. The new summary renders a non-finite target as unavailable.

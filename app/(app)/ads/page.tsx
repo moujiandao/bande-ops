@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { loadSessionUser } from '@/lib/auth/session';
 import type { AdsCampaignRow, AdsCampaignMetricsRow } from '@/lib/ads/types';
 import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
+import { breakEvenAcos, type SkuEconomics } from '@/lib/ads/economics';
 import { syncAdsAction } from './actions';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
@@ -44,7 +45,9 @@ function mostRecentSyncedAt(rows: AdsCampaignRow[]): string | null {
 const metricKey = (marketplaceId: string, campaignId: string): string =>
   `${marketplaceId}:${campaignId}`;
 
-type ProductSnapshot = { sku: string; title: string; excluded: boolean; reason: string };
+type ProductSnapshot = { sku: string; title: string; excluded: boolean; reason: string; economics?: SkuEconomics | null };
+
+const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
 
 type AdsRuleRow = {
   marketplace_id: string;
@@ -110,6 +113,8 @@ export default async function AdsPage() {
   const rule = (ruleRes.data ?? null) as AdsRuleRow | null;
   const acosTarget = rule?.acos_target ?? null;
   const acosTargetPercent = acosTarget !== null ? acosTarget * 100 : null;
+  const productTarget = ruleRes.error ? 'Unavailable' : acosTarget === null ? 'Not set' :
+    Number.isFinite(acosTarget) ? percent.format(acosTarget) : 'Unavailable';
 
   // Build raw rows for the client table; it computes ACOS/ROAS/flags itself.
   const tableRows: AdsTableRow[] = rows.map((row) => {
@@ -166,8 +171,24 @@ export default async function AdsPage() {
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><div className="flex gap-4"><Link className="text-sm underline" href="/ads/preferences">Ads preferences</Link><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div></div>
         <p className="text-sm text-muted">Product coverage and product-level performance are unavailable until Ads membership and reporting data are synced.</p>
+        <p className="text-sm text-muted">Account target ACOS: {productTarget}. Break-even ACOS uses the saved costs and selling price for each SKU.</p>
         {productError ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Eligibility</th><th>Economics</th><th>Draft</th></tr></thead><tbody>
-          {products.map((product: ProductSnapshot) => <tr key={product.sku} className="border-t border-border"><td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td><td>Unknown</td><td>Unknown</td><td><SkuForm sku={product.sku} excluded={product.excluded} reason={product.reason} /></td><td><Link className="underline" href={`/ads/economics/${encodeURIComponent(product.sku)}`}>Edit economics</Link></td><td><Link className="underline" href={`/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`}>Create draft</Link></td></tr>)}
+          {products.map((product) => {
+            const breakEven = product.economics ? breakEvenAcos(product.economics) : null;
+            return (
+              <tr key={product.sku} className="border-t border-border">
+                <td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td>
+                <td>Unknown</td>
+                <td>Unknown</td>
+                <td><SkuForm sku={product.sku} excluded={product.excluded} reason={product.reason} /></td>
+                <td>
+                  <div className="tabular-nums">Break-even ACOS: {breakEven === null ? 'Unknown' : percent.format(breakEven)}</div>
+                  <Link className="text-xs underline" href={`/ads/economics/${encodeURIComponent(product.sku)}`}>Edit economics</Link>
+                </td>
+                <td><Link className="underline" href={`/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`}>Create draft</Link></td>
+              </tr>
+            );
+          })}
         </tbody></table></div>}
         {draftsRes.error ? <p role="alert" className="text-sm">Could not load saved drafts. The draft database migration may be pending.</p> : <div><h3 className="font-medium">Saved drafts</h3>{(draftsRes.data ?? []).length === 0 ? <p className="text-sm text-muted">No saved drafts.</p> : <ul className="mt-2 space-y-2">{(draftsRes.data ?? []).map((draft: {id: string; sku: string; campaign_name: string}) => <li key={draft.id}><Link className="text-sm underline" href={`/ads/drafts/${draft.id}`}>{draft.campaign_name} ({draft.sku})</Link></li>)}</ul>}</div>}
       </section>
