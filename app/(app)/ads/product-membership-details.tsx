@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ProductAdMembership } from '@/lib/ads/coverage';
 import type { LinkedProductAd } from '@/lib/ads/membership';
 
@@ -28,8 +29,9 @@ export function groupProductMemberships(memberships: ProductAdMembership[]) {
   return bySku;
 }
 
-export function ProductMembershipDetails({ evidence }: {
+export function ProductMembershipDetails({ evidence, children }: {
   evidence?: { ads: LinkedProductAd[]; incomplete: boolean };
+  children?: ReactNode;
 }) {
   if (!evidence) return null;
 
@@ -54,6 +56,7 @@ export function ProductMembershipDetails({ evidence }: {
           </li>
         ))}
       </ul>
+      {children && <div className="mt-3">{children}</div>}
     </details>
   );
 }

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ checkCampaignName: vi.fn() }));
+vi.mock('../../target-evidence-action', () => ({ readTargetEvidence: vi.fn() }));
 vi.mock('../actions', () => ({
   checkCampaignName: mocks.checkCampaignName,
   saveDraft: async () => ({ error: 'This draft changed. Copy your edits.' }),

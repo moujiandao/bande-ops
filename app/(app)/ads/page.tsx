@@ -16,6 +16,7 @@ import { configuredProductReport } from '@/lib/ads/product-report-sync';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
 import { SkuForm } from './preferences/sku-form';
+import { TargetEvidence } from './target-evidence';
 import { groupProductMemberships, ProductMembershipDetails } from './product-membership-details';
 import { AdsRefreshButton } from './ads-refresh-button';
 
@@ -326,7 +327,10 @@ export default async function AdsPage() {
                 <td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td>
                 <td>
                   {coverageLabels[coverage]}
-                  <ProductMembershipDetails evidence={membershipsBySku.get(product.sku)} />
+                  <ProductMembershipDetails evidence={membershipsBySku.get(product.sku)}>
+                    {canRefreshCoverage && membership.state === 'current' && coverage !== 'neither' && coverage !== 'unknown' &&
+                      <TargetEvidence key={membership.syncedAt} sku={product.sku} />}
+                  </ProductMembershipDetails>
                 </td>
                 <td>{performance?.costCents == null ? 'Unknown' : <dl className="min-w-36 space-y-1 text-xs tabular-nums">
                   <div><dt className="inline">Spend </dt><dd className="inline">{money(performance.costCents)}</dd></div>

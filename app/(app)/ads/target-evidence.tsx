@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { DraftTargetEvidence } from '@/lib/ads/draft-target-evidence';
-import { readDraftTargetEvidence } from '../actions';
+import { readTargetEvidence } from './target-evidence-action';
 
 export function TargetEvidence({ sku }: { sku: string }) {
   const [evidence, setEvidence] = useState<DraftTargetEvidence | null>(null);
@@ -12,7 +12,7 @@ export function TargetEvidence({ sku }: { sku: string }) {
     setPending(true);
     setEvidence(null);
     try {
-      setEvidence(await readDraftTargetEvidence(sku));
+      setEvidence(await readTargetEvidence(sku));
     } catch {
       setEvidence({ state: 'unavailable' });
     } finally {
@@ -20,7 +20,7 @@ export function TargetEvidence({ sku }: { sku: string }) {
     }
   }
 
-  return <section aria-label="Existing Amazon targeting" className="space-y-2 text-sm">
+  return <section aria-label="Existing Amazon targeting" className="space-y-2 [overflow-wrap:anywhere]">
     <button type="button" disabled={!sku.trim() || pending} onClick={load} className="underline disabled:opacity-50">
       {pending ? 'Checking existing targets…' : 'Check existing targets and negatives'}
     </button>

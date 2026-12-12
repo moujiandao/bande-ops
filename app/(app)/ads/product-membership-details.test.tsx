@@ -46,4 +46,15 @@ describe('product ad details', () => {
     expect(markup).not.toContain('campaign-1');
     expect(markup).not.toContain('group-1');
   });
+
+  it('keeps extra evidence inside the matching product details', () => {
+    const groups = groupProductMemberships([ad]);
+    const evidence = <button type="button">Check existing targets</button>;
+    expect(renderToStaticMarkup(<ProductMembershipDetails evidence={groups.get('SKU-A')}>
+      {evidence}
+    </ProductMembershipDetails>)).toMatch(/<details.*<summary.*Check existing targets.*<\/details>/);
+    expect(renderToStaticMarkup(<ProductMembershipDetails evidence={groups.get('SKU-B')}>
+      {evidence}
+    </ProductMembershipDetails>)).toBe('');
+  });
 });

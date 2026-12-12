@@ -5,7 +5,7 @@ import type { DraftDefaults } from '@/lib/ads/draft-defaults';
 import type { CampaignDraft, DraftTarget, Targeting } from '@/lib/ads/drafts';
 import { draftName } from '@/lib/ads/naming';
 import { checkCampaignName, saveDraft, type CampaignNameCheck } from '../actions';
-import { TargetEvidence } from './target-evidence';
+import { TargetEvidence } from '../../target-evidence';
 
 export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTemplate, groupTemplate, defaults = null }: {
   draft: CampaignDraft | null; id: string; initialSku: string; initialTargeting: Targeting; campaignTemplate: string | null; groupTemplate: string | null; defaults?: DraftDefaults | null;
