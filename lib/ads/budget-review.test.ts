@@ -22,6 +22,10 @@ const snapshot = {
   window_closed_at: '2026-12-01T08:00:00Z', mature_after: '2026-12-08T08:00:00Z',
   synced_at: '2026-12-11T08:00:00Z', expires_at: '2026-12-12T08:00:00Z', campaigns: [campaign],
 };
+const budgetPeriods = [
+  { startDate: '2026-11-24', endDate: '2026-11-25', percentTimeInBudget: 80 },
+  { startDate: '2026-11-27', endDate: '2026-11-28', percentTimeInBudget: 90 },
+];
 
 describe('campaign budget review', () => {
   it('shows one shared budget and ranks repeated budget exhaustion first', () => {
@@ -30,13 +34,32 @@ describe('campaign budget review', () => {
       campaign,
     ] }, now, thresholds);
     expect(reviewed).toMatchObject({ state: 'current', candidates: [
-      { campaignId: 'shared', dailyBudgetCents: 5000, skuCount: 2 },
+      { campaignId: 'shared', dailyBudgetCents: 5000, skuCount: 2, minimumDays: false },
       { campaignId: 'second' },
     ] });
   });
 
+  it('uses dated averages only as a lower bound for disjoint periods', () => {
+    const dated = { ...campaign, budgetSignal: 'amazon-time-in-budget', budgetPeriods };
+    expect(readBudgetReview({ ...snapshot, campaigns: [dated] }, now, thresholds))
+      .toMatchObject({ state: 'current', candidates: [{ campaignId: 'shared', outOfBudgetDays: 2, minimumDays: true }] });
+    expect(readBudgetReview({ ...snapshot, campaigns: [dated] }, now, { ...thresholds, minOutOfBudgetDays: 3 }))
+      .toMatchObject({ state: 'current', candidates: [] });
+  });
+
   it.each([
-    { outOfBudgetDays: 1 }, { costCents: 10000 }, { budgetSignal: 'daily spend proxy' },
+    [budgetPeriods[0], { ...budgetPeriods[1], startDate: '2026-11-25' }],
+    [budgetPeriods[0], { ...budgetPeriods[1], percentTimeInBudget: -1 }],
+    [budgetPeriods[0], { ...budgetPeriods[1], percentTimeInBudget: 100 }],
+    [budgetPeriods[0], { ...budgetPeriods[1], endDate: '2026-12-01' }],
+  ])('does not infer repeated exhaustion from invalid or insufficient dated averages', (first, second) => {
+    const dated = { ...campaign, budgetSignal: 'amazon-time-in-budget', budgetPeriods: [first, second] };
+    expect(readBudgetReview({ ...snapshot, campaigns: [dated] }, now, thresholds))
+      .toMatchObject({ state: 'current', candidates: [] });
+  });
+
+  it.each([
+    { outOfBudgetDays: 1 }, { costCents: 10000 }, { budgetSignal: 'daily spend proxy' }, { budgetSignal: 'amazon-budget-usage' },
     { stockChecks: [{ sku: 'SKU-1', supportsAdditionalDemand: true }, { sku: 'OTHER', supportsAdditionalDemand: true }] },
     { stockExpiresAt: '2026-12-11T10:00:00Z' }, { membershipComplete: false },
     { outOfBudgetDays: 8 }, { state: 'paused' },

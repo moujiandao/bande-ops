@@ -72,7 +72,7 @@ const reportMessages = {
   incomplete: 'The product report is incomplete. Performance and recommendations are unavailable.',
 };
 const budgetMessages = {
-  missing: 'No campaign budget evidence has been synced.',
+  missing: 'Budget recommendations need verified out-of-budget days and current stock for all advertised SKUs.',
   unavailable: 'Campaign budget evidence could not be loaded.',
   incomplete: 'Campaign budget evidence is incomplete.',
   provisional: 'Attribution was still settling when the campaign report was pulled.',
@@ -365,14 +365,15 @@ export default async function AdsPage() {
         </p> : <>
           <p className="text-sm text-muted">
             {budgetReview.startDate} to {budgetReview.endDate} ({budgetReview.attributionBasis}, USD).
-            Ranked by out-of-budget days, then by attributed sales.
+            Ranked by confirmed out-of-budget days, then by attributed sales.
           </p>
           {budgetReview.candidates.length === 0 ? <p className="text-sm text-muted">No campaigns qualified based on the available evidence.</p> :
             <ul className="divide-y divide-border">{budgetReview.candidates.map(campaign => (
               <li key={campaign.campaignId} className="py-3">
                 <p className="break-words text-sm font-medium">{campaign.name}</p>
                 <p className="text-sm text-muted">
-                  {campaign.outOfBudgetDays} out-of-budget days reported by Amazon · {percent.format(campaign.costCents / campaign.salesCents)} ACOS against {productTarget} target · {money(campaign.dailyBudgetCents)} daily budget
+                  {campaign.minimumDays ? `At least ${campaign.outOfBudgetDays} out-of-budget days from Amazon’s dated averages` :
+                    `${campaign.outOfBudgetDays} out-of-budget days reported by Amazon`} · {percent.format(campaign.costCents / campaign.salesCents)} ACOS against {productTarget} target · {money(campaign.dailyBudgetCents)} daily budget
                 </p>
                 <p className="text-xs text-muted">Stock supported additional demand for {campaign.skuCount} advertised {campaign.skuCount === 1 ? 'SKU' : 'SKUs'} as of <time dateTime={campaign.stockCheckedAt}>{formatTimestamp(campaign.stockCheckedAt)}</time>.</p>
               </li>
