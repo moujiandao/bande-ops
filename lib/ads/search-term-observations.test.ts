@@ -57,4 +57,45 @@ describe('search-term observations', () => {
       expect(result.candidates[0].capturedRows).toBe(51);
     }
   });
+
+  it('ranks by aggregated purchases, attributed sales and then lower spend within the latest group window', () => {
+    const terms = [
+      { term: 'A', performance: { purchases: 1, salesCents: 1200, spendCents: 400 } },
+      { term: 'B', performance: { purchases: 2, salesCents: 2800, spendCents: 600 } },
+      { term: 'a', performance: { purchases: 1, salesCents: 1600, spendCents: 100 } },
+      { term: 'C', performance: { purchases: 2, salesCents: 2900, spendCents: 900 } },
+    ];
+    const current = { ...stored, captured_rows: 4, total_rows: 4, terms,
+      performance_totals: { purchases: 6, salesCents: 8500, spendCents: 2000 } };
+    const older = { ...stored, start_date: '2026-11-01', end_date: '2026-11-07',
+      terms: [{ term: 'Ignore older' }, { term: 'Ignore older too' }] };
+    const result = readSearchTermObservations([current, older], groups, now);
+
+    expect(result.state).toBe('ready');
+    if (result.state === 'ready') {
+      expect(result.candidates.map(item => item.target.value)).toEqual(['C', 'A', 'B']);
+      expect(result.candidates[1].performance).toEqual({ purchases: 2, salesCents: 2800, spendCents: 500 });
+    }
+  });
+
+  it('keeps partial or mismatched performance out of candidate evidence', () => {
+    const terms = [
+      { term: 'A', performance: { purchases: 0, salesCents: 0, spendCents: 0 } },
+      { term: 'B', performance: { purchases: 2, salesCents: 1000, spendCents: 120 } },
+    ];
+    const capture = { ...stored, captured_rows: 2, terms };
+    const totals = { purchases: 2, salesCents: 1000, spendCents: 120 };
+    for (const snapshot of [
+      { ...capture, total_rows: 3, performance_totals: totals },
+      { ...capture, total_rows: 2, performance_totals: { ...totals, spendCents: 121 } },
+      { ...capture, total_rows: 2, performance_totals: null },
+    ]) {
+      const outcome = readSearchTermObservations([snapshot], groups, now);
+      expect(outcome.state).toBe('ready');
+      if (outcome.state === 'ready') expect(outcome.candidates.map(item => item.performance)).toEqual([undefined, undefined]);
+    }
+    const exact = readSearchTermObservations([{ ...capture, total_rows: 2, performance_totals: totals }], groups, now);
+    expect(exact.state === 'ready' && exact.candidates[1].performance).toEqual({ purchases: 0, salesCents: 0, spendCents: 0 });
+  });
+
 });

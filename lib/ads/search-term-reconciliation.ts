@@ -5,13 +5,12 @@ import type { AdsApiClient } from './client';
 import { decodeProductReportFile, requireUnfilteredProductReport } from './product-report-capture';
 import { productReportCutoffs } from './product-report-sync';
 import type { stageObservedSearchTerms } from './search-term-capture';
-import { isSearchTermTotal } from './search-term-observations';
+import { equalSearchTermMetrics, isSearchTermTotal, sumSearchTermMetrics, type SearchTermMetrics } from './search-term-observations';
 
 type SearchSnapshot = ReturnType<typeof stageObservedSearchTerms>;
-type Metrics = [spendCents: number, salesCents: number, purchases: number];
 type Aggregate = { date: string; scope: string; spend: string; sales: string; orders: string };
 
-function metricsFromConsole(value: unknown): Metrics {
+function metricsFromConsole(value: unknown): SearchTermMetrics {
   if (!value || typeof value !== 'object') throw new Error('Missing Console metrics.');
   const row = value as Record<string, unknown>;
   const values = ['spend', 'sales', 'orders'].map((field, index) => {
@@ -23,22 +22,7 @@ function metricsFromConsole(value: unknown): Metrics {
     if (!Number.isSafeInteger(numeric)) throw new Error('Console metric is out of range.');
     return numeric;
   });
-  return [values[0], values[1], values[2]];
-}
-
-function sumMetrics(rows: readonly Metrics[]): Metrics {
-  const sums: Metrics = [0, 0, 0];
-  for (const row of rows) {
-    for (const index of [0, 1, 2] as const) {
-      sums[index] += row[index];
-      if (!Number.isSafeInteger(sums[index])) throw new Error('Search-term aggregate is out of range.');
-    }
-  }
-  return sums;
-}
-
-function equalMetrics(a: Metrics, b: Metrics): boolean {
-  return a.every((value, index) => value === b[index]);
+  return { spendCents: values[0], salesCents: values[1], purchases: values[2] };
 }
 
 function qualifiedTimestamp(value: unknown): number {
@@ -67,10 +51,11 @@ export function reconcileCompleteSearchTerms({
 
   const expected = metricsFromConsole(archive.capture.totals);
   const terms = archive.capture.rows.filter(row => !isSearchTermTotal(row.customerSearchTerm, row.target, snapshot.total_rows));
+  const performance = terms.map(metricsFromConsole);
   if (terms.length !== snapshot.total_rows ||
-      !equalMetrics(expected, sumMetrics(terms.map(metricsFromConsole))) ||
-      !equalMetrics(expected, metricsFromConsole(dateCheck.restored)) ||
-      !equalMetrics(expected, metricsFromConsole(dateCheck.ads))) {
+      !equalSearchTermMetrics(expected, sumSearchTermMetrics(performance)) ||
+      !equalSearchTermMetrics(expected, metricsFromConsole(dateCheck.restored)) ||
+      !equalSearchTermMetrics(expected, metricsFromConsole(dateCheck.ads))) {
     throw new Error('Console search-term rows do not reconcile to the ad-group totals.');
   }
 
@@ -91,9 +76,10 @@ export function reconcileCompleteSearchTerms({
     reportIdentifier(row.campaignId) === snapshot.campaign_id && reportIdentifier(row.adGroupId) === snapshot.ad_group_id);
   const mapped = mapAdvertisedProductRows(rows, { startDate, endDate, profileId, marketplaceId });
   if (mapped.state !== 'normalized') throw new Error('The ad-group report has no usable product observations.');
-  const api = sumMetrics(mapped.observations.map(row => {
+  const api = sumSearchTermMetrics(mapped.observations.map(row => {
     if (row.costCents === null || row.salesCents === null || row.purchases === null) throw new Error('Unknown report metrics.');
-    return [row.costCents, row.salesCents, row.purchases];
+    return { spendCents: row.costCents, salesCents: row.salesCents, purchases: row.purchases };
   }));
-  if (!equalMetrics(expected, api)) throw new Error('Console search terms do not reconcile to Advertised Product totals.');
+  if (!equalSearchTermMetrics(expected, api)) throw new Error('Console search terms do not reconcile to Advertised Product totals.');
+  return { totals: expected, performance };
 }

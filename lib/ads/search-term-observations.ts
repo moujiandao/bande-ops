@@ -1,6 +1,8 @@
 import type { DraftTarget } from './drafts';
 import type { TargetEvidenceGroup } from './client';
 
+export type SearchTermMetrics = { spendCents: number; salesCents: number; purchases: number };
+
 export type SearchTermCandidate = {
   target: DraftTarget;
   adGroupId: string;
@@ -8,6 +10,7 @@ export type SearchTermCandidate = {
   endDate: string;
   capturedRows: number;
   totalRows: number;
+  performance?: SearchTermMetrics;
 };
 
 export type SearchTermObservations =
@@ -25,6 +28,42 @@ function calendarDay(value: unknown): value is string {
 
 function positiveCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function readMetrics(value: unknown): SearchTermMetrics | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { spendCents, salesCents, purchases } = value as Record<string, unknown>;
+  if (typeof spendCents !== 'number' || typeof salesCents !== 'number' || typeof purchases !== 'number' ||
+      ![spendCents, salesCents, purchases].every(metric => Number.isSafeInteger(metric) && metric >= 0)) return null;
+  return { spendCents, salesCents, purchases };
+}
+
+export function sumSearchTermMetrics(rows: readonly SearchTermMetrics[]): SearchTermMetrics | null {
+  const total = { spendCents: 0, salesCents: 0, purchases: 0 };
+  for (const row of rows) {
+    total.spendCents += row.spendCents;
+    total.salesCents += row.salesCents;
+    total.purchases += row.purchases;
+  }
+  return Object.values(total).every(Number.isSafeInteger) ? total : null;
+}
+
+export function equalSearchTermMetrics(a: SearchTermMetrics, b: SearchTermMetrics | null): boolean {
+  return b !== null && a.spendCents === b.spendCents && a.salesCents === b.salesCents && a.purchases === b.purchases;
+}
+
+function reconciledPerformance(rows: readonly Record<string, unknown>[], totals: unknown): SearchTermMetrics[] | null {
+  const expected = readMetrics(totals);
+  if (!expected) return null;
+  const metrics = rows.map(row => readMetrics(row?.performance));
+  if (!metrics.every(row => row !== null)) return null;
+  return equalSearchTermMetrics(expected, sumSearchTermMetrics(metrics)) ? metrics : null;
+}
+
+function prioritize(a: SearchTermCandidate, b: SearchTermCandidate) {
+  if (!a.performance || !b.performance) return 0;
+  return b.performance.purchases - a.performance.purchases ||
+    b.performance.salesCents - a.performance.salesCents || a.performance.spendCents - b.performance.spendCents;
 }
 
 /** The Console grid pins its aggregate row inside the same row collection. */
@@ -52,7 +91,8 @@ export function readSearchTermObservations(
   if (!snapshots.length) return { state: 'missing' };
   const byGroup = new Map(groups.map(group => [group.adGroupId, group.campaignId]));
   const candidates: SearchTermCandidate[] = [];
-  const seen = new Set<string>();
+  const shownGroups = new Set<string>();
+  let matched = 0;
   let hasRecentCapture = false;
   for (const snapshot of snapshots) {
     const { ad_group_id: groupId, campaign_id: campaignId, start_date: startDate, end_date: endDate,
@@ -68,16 +108,32 @@ export function readSearchTermObservations(
     if (now - Date.parse(endDate) >= SEARCH_TERM_LOOKBACK) continue;
 
     hasRecentCapture = true;
+    if (shownGroups.has(groupId)) continue;
     const observations = terms.filter(term => !isSearchTermTotal(term?.term, term?.target, totalRows));
-    for (const term of observations) {
+    const performance = observations.length === totalRows ? reconciledPerformance(observations, snapshot.performance_totals) : null;
+    const byTarget = new Map<string, { target: DraftTarget; metrics: SearchTermMetrics[] }>();
+    observations.forEach((term, index) => {
       const target = asSearchTermTarget(term);
-      if (!target) continue;
-      const id = JSON.stringify([groupId, target.type, target.value.toLowerCase()]);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      if (candidates.length < MAX_CANDIDATES) candidates.push({ target, adGroupId: groupId, startDate, endDate, capturedRows: observations.length, totalRows });
-    }
+      if (!target) return;
+      const id = JSON.stringify([target.type, target.value.toLowerCase()]);
+      const entry = byTarget.get(id) ?? { target, metrics: [] };
+      if (performance) entry.metrics.push(performance[index]);
+      byTarget.set(id, entry);
+    });
+
+    if (!byTarget.size) continue;
+    shownGroups.add(groupId);
+    const groupCandidates = [...byTarget.values()].map(({ target, metrics }) => {
+      const totals = performance && sumSearchTermMetrics(metrics);
+      return {
+        target, adGroupId: groupId, startDate, endDate, capturedRows: observations.length, totalRows,
+        ...(totals && { performance: totals }),
+      };
+    });
+    if (performance) groupCandidates.sort(prioritize);
+    matched += groupCandidates.length;
+    candidates.push(...groupCandidates.slice(0, MAX_CANDIDATES - candidates.length));
   }
-  if (candidates.length) return { state: 'ready', candidates, ...(seen.size > candidates.length && { truncated: true }) };
+  if (candidates.length) return { state: 'ready', candidates, ...(matched > candidates.length && { truncated: true }) };
   return { state: hasRecentCapture ? 'unavailable' : 'stale' };
 }

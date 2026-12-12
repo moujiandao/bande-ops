@@ -112,7 +112,12 @@ async function main() {
             load(reportContainerId, "select payload->'payload' from capture.ads_response where payload->>'kind'='advertised-product-report';"),
           ]);
           const full = { archive: searchArchive, dateCheck, snapshot, capture: report, receipt: crosswalk, now: input.now };
-          reconcileCompleteSearchTerms(full);
+          const verified = reconcileCompleteSearchTerms(full);
+          snapshot = {
+            ...snapshot,
+            performance_totals: verified.totals,
+            terms: snapshot.terms.map((term, index) => ({ ...term, performance: verified.performance[index] })),
+          };
           if (checkOnly) {
             const corrupt = structuredClone(searchArchive);
             corrupt.capture.rows[0].spend = '$1000000.00';
@@ -136,7 +141,7 @@ async function main() {
           const wrongGroup = { ...crosswalk, consoleAdGroupId: crosswalk.consoleAdGroupId + '0' };
           assert.throws(() => stageObservedSearchTerms({ ...searchInput, crosswalk: wrongGroup }), /reviewed ad group/);
           assert.equal(snapshot.terms.some(term =>
-            Object.keys(term).some(key => !['placementAsin', 'term', 'target'].includes(key))), false);
+            Object.keys(term).some(key => !['placementAsin', 'term', 'target', 'performance'].includes(key))), false);
           const placementIndex = searchArchive.capture.rows.findIndex(row => row.productUrl);
           if (placementIndex >= 0) {
             const unbound = structuredClone(searchArchive);
@@ -229,9 +234,18 @@ async function main() {
   const encoded = Buffer.from(JSON.stringify(snapshot)).toString('base64');
   const table = searchTerms ? 'public.ads_search_term_observations' : 'public.ads_budget_review_snapshots';
   const identity = searchTerms ? 'marketplace_id,profile_id,ad_group_id,start_date,end_date' : 'marketplace_id,profile_id,source';
-  const update = searchTerms ? `campaign_id=excluded.campaign_id, observed_at=excluded.observed_at,
-    captured_rows=excluded.captured_rows, total_rows=excluded.total_rows, terms=excluded.terms
-    where excluded.observed_at > previous.observed_at and excluded.campaign_id = previous.campaign_id` :
+  const update = searchTerms ? `observed_at=excluded.observed_at,
+    captured_rows=excluded.captured_rows, total_rows=excluded.total_rows, terms=excluded.terms,
+    performance_totals=excluded.performance_totals
+    where excluded.campaign_id=previous.campaign_id and (
+      excluded.observed_at>previous.observed_at or (
+        excluded.observed_at=previous.observed_at and
+        previous.performance_totals is null and excluded.performance_totals is not null and
+        previous.captured_rows=excluded.captured_rows and previous.total_rows=excluded.total_rows and
+        previous.terms=(select jsonb_agg(element-'performance' order by position)
+          from jsonb_array_elements(excluded.terms) with ordinality as entries(element,position))
+      )
+    )` :
     `status=excluded.status, start_date=excluded.start_date, end_date=excluded.end_date, currency=excluded.currency,
     attribution_basis=excluded.attribution_basis, window_closed_at=excluded.window_closed_at, mature_after=excluded.mature_after,
     synced_at=excluded.synced_at, expires_at=excluded.expires_at, campaigns=excluded.campaigns
