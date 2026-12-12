@@ -7,6 +7,8 @@ import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
 import { breakEvenAcos, type SkuEconomics } from '@/lib/ads/economics';
 import { readCoverageSnapshot, reviewCoverage, type CoverageSnapshot } from '@/lib/ads/coverage-snapshot';
 import { getDataSourceMode } from '@/lib/env/mode';
+import { readProductReport, type ProductReportSnapshot } from '@/lib/ads/product-report-snapshot';
+import { productReview } from '@/lib/ads/product-review';
 import { syncAdsAction } from './actions';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
@@ -51,12 +53,18 @@ const metricKey = (marketplaceId: string, campaignId: string): string =>
 type ProductSnapshot = { sku: string; title: string; excluded: boolean; reason: string; economics?: SkuEconomics | null };
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const coverageLabels = { automatic: 'Automatic only', manual: 'Manual only', both: 'Auto and manual', neither: 'Neither', unknown: 'Unknown' };
 const coverageMessages = {
   missing: 'Product coverage is unavailable until Ads membership is synced.',
   unavailable: 'Product coverage could not be loaded.',
   incomplete: 'The latest Ads membership sync is incomplete. Coverage gaps are unavailable.',
   stale: 'The Ads membership snapshot is stale. Coverage gaps are unavailable.',
+};
+const reportMessages = {
+  missing: 'Product performance is unavailable until Ads reporting data is synced.',
+  unavailable: 'Product reporting data could not be loaded.',
+  incomplete: 'The product report is incomplete. Performance and recommendations are unavailable.',
 };
 
 type AdsRuleRow = {
@@ -81,6 +89,25 @@ async function loadMembershipCoverage(): Promise<CoverageSnapshot> {
   }
 }
 
+async function loadProductReport(): Promise<ProductReportSnapshot> {
+  const profileId = process.env.ADS_PROFILE_ID?.trim();
+  if (!profileId) return { state: 'missing' };
+  const marketplaceId = DEFAULT_MARKETPLACE.id;
+  try {
+    const result = await createAdminClient().from('ads_product_report_snapshots')
+      .select('marketplace_id, profile_id, status, attribution_basis, currency, start_date, end_date, window_closed_at, synced_at, expires_at, mature_after, observations')
+      .eq('marketplace_id', marketplaceId).eq('profile_id', profileId)
+      .eq('source', getDataSourceMode().ads).maybeSingle();
+    return result.error ? { state: 'unavailable' } : readProductReport(result.data, { marketplaceId, profileId }, Date.now());
+  } catch {
+    return { state: 'unavailable' };
+  }
+}
+
+function money(cents: number | null | undefined) {
+  return cents == null ? 'Unknown' : usd.format(cents / 100);
+}
+
 export default async function AdsPage() {
   const supabase = await createClient();
 
@@ -89,7 +116,7 @@ export default async function AdsPage() {
   const sessionUser = await loadSessionUser(supabase);
   const isOwner = sessionUser?.role === 'owner';
 
-  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, membership] = await Promise.all([
+  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, membership, report, thresholdsRes] = await Promise.all([
     supabase
       .from('ads_campaigns')
       .select(
@@ -109,6 +136,9 @@ export default async function AdsPage() {
     supabase.rpc('ads_product_review_snapshot', { p_marketplace_id: DEFAULT_MARKETPLACE.id }),
     supabase.from('ads_campaign_drafts').select('id, sku, targeting, campaign_name, updated_at').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('updated_at', { ascending: false }),
     sessionUser ? loadMembershipCoverage() : Promise.resolve<CoverageSnapshot>({ state: 'unavailable' }),
+    sessionUser ? loadProductReport() : Promise.resolve<ProductReportSnapshot>({ state: 'unavailable' }),
+    supabase.from('ads_review_thresholds').select('min_waste_spend, min_waste_clicks')
+      .eq('marketplace_id', DEFAULT_MARKETPLACE.id).maybeSingle(),
   ]);
 
   const products = Array.isArray(productsRes.data) ? productsRes.data as ProductSnapshot[] : [];
@@ -142,6 +172,32 @@ export default async function AdsPage() {
   const acosTargetPercent = acosTarget !== null ? acosTarget * 100 : null;
   const productTarget = ruleRes.error ? 'Unavailable' : acosTarget === null ? 'Not set' :
     Number.isFinite(acosTarget) ? percent.format(acosTarget) : 'Unavailable';
+  const thresholds = {
+    minWasteSpend: thresholdsRes.error ? null : thresholdsRes.data?.min_waste_spend ?? null,
+    minWasteClicks: thresholdsRes.error ? null : thresholdsRes.data?.min_waste_clicks ?? null,
+    targetAcos: ruleRes.error ? null : acosTarget,
+    minOutOfBudgetDays: null,
+  };
+  const productRows = products.map(product => {
+    const { coverage, missing } = reviewCoverage(product.sku, product.excluded, membership);
+    const review = 'scope' in report ? productReview({
+      sku: product.sku,
+      excluded: product.excluded,
+      membership: membership.state === 'current' ? membership.memberships : [],
+      membershipComplete: membership.state === 'current',
+      membershipFresh: membership.state === 'current',
+      performance: report.daysBySku.get(product.sku) ?? [],
+      report: report.scope,
+      reportFresh: report.state !== 'stale',
+      reportMature: report.mature,
+      active: coverage !== 'unknown' && coverage !== 'neither' ? true : null,
+      thresholds,
+    }) : null;
+    return { product, coverage, missing, review, waste: review?.signals.includes('waste-review') ?? false };
+  });
+  // Surface confirmed zero-purchase spend first and rank it by dollar impact.
+  productRows.sort((a, b) => Number(b.waste) - Number(a.waste) ||
+    (a.waste && b.waste ? (b.review?.performance.costCents ?? 0) - (a.review?.performance.costCents ?? 0) : 0));
 
   // Build raw rows for the client table; it computes ACOS/ROAS/flags itself.
   const tableRows: AdsTableRow[] = rows.map((row) => {
@@ -200,18 +256,30 @@ export default async function AdsPage() {
         <p className="text-sm text-muted">{membership.state === 'current'
           ? <>Enabled campaign coverage as of <time dateTime={membership.syncedAt}>{formatTimestamp(membership.syncedAt)}</time>.</>
           : coverageMessages[membership.state]}</p>
-        <p className="text-sm text-muted">Product performance is unavailable until Ads reporting data is synced.</p>
+        <p className="text-sm text-muted">{'scope' in report
+          ? `Product report: ${report.scope.startDate} to ${report.scope.endDate} (${report.scope.attributionBasis}, USD). ${report.state === 'stale' ? (report.mature ? 'Stale. Recommendations are unavailable.' : 'Stale and provisional. Recommendations are unavailable.') : report.state === 'provisional' ? 'Provisional. Attribution was still settling when this report was pulled.' : 'Mature zero-purchase spend is shown first.'}`
+          : reportMessages[report.state]}</p>
+        {thresholdsRes.error && <p role="alert" className="text-sm text-muted">Waste review thresholds could not be loaded.</p>}
         <p className="text-sm text-muted">Account target ACOS: {productTarget}. Break-even ACOS uses the saved costs and selling price for each SKU.</p>
         {productError ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Eligibility</th><th>Economics</th><th>Draft</th></tr></thead><tbody>
-          {products.map((product) => {
+          {productRows.map(({ product, coverage, missing, review, waste }) => {
             const breakEven = product.economics ? breakEvenAcos(product.economics) : null;
-            const { coverage, missing } = reviewCoverage(product.sku, product.excluded, membership);
             const draftUrl = `/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`;
+            const performance = review?.performance;
             return (
               <tr key={product.sku} className="border-t border-border">
                 <td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td>
                 <td>{coverageLabels[coverage]}</td>
-                <td>Unknown</td>
+                <td>{performance?.costCents == null ? 'Unknown' : <dl className="min-w-36 space-y-1 text-xs tabular-nums">
+                  <div><dt className="inline">Spend </dt><dd className="inline">{money(performance.costCents)}</dd></div>
+                  <div><dt className="inline">Attributed sales </dt><dd className="inline">{money(performance.salesCents)}</dd></div>
+                  <div><dt className="inline">Same-SKU sales </dt><dd className="inline">{money(performance.promotedSalesCents)}</dd></div>
+                  <div><dt className="inline">Clicks </dt><dd className="inline">{performance.clicks ?? 'Unknown'}</dd></div>
+                  <div><dt className="inline">Purchases </dt><dd className="inline">{performance.purchases ?? 'Unknown'}</dd></div>
+                  <div><dt className="inline">ACOS </dt><dd className="inline">{performance.acos === null ? 'Unknown' : percent.format(performance.acos)}</dd></div>
+                  {waste && <div><dt className="inline font-medium">Review spend </dt><dd className="inline">Mature spend with zero purchases</dd></div>}
+                  {review?.signals.includes('high-acos-review') && <div><dt className="inline font-medium">Review ACOS </dt><dd className="inline">Above account target</dd></div>}
+                </dl>}</td>
                 <td><SkuForm sku={product.sku} excluded={product.excluded} reason={product.reason} /></td>
                 <td>
                   <div className="tabular-nums">Break-even ACOS: {breakEven === null ? 'Unknown' : percent.format(breakEven)}</div>
