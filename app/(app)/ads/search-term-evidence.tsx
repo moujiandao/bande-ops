@@ -1,0 +1,54 @@
+'use client';
+
+import { useState } from 'react';
+import type { SearchTermCandidate, SearchTermObservations } from '@/lib/ads/search-term-observations';
+import { readProductSearchTerms } from './search-term-action';
+
+const messages = {
+  unavailable: 'Search terms are unavailable. Check product coverage and try again.',
+  missing: 'No captured search terms are available for this product’s enabled ad groups.',
+  stale: 'Captured search terms are outside the 65-day lookback.',
+};
+
+export function SearchTermEvidence({ sku, add, canAdd }: {
+  sku: string;
+  add?: (candidate: SearchTermCandidate) => void;
+  canAdd?: (candidate: SearchTermCandidate) => boolean;
+}) {
+  const [result, setResult] = useState<SearchTermObservations | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function load() {
+    setPending(true);
+    setResult(null);
+    try {
+      setResult(await readProductSearchTerms(sku));
+    } catch {
+      setResult({ state: 'unavailable' });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <section aria-label="Observed Amazon search terms" className="space-y-2 [overflow-wrap:anywhere]">
+    <button type="button" onClick={load} disabled={pending || !sku.trim()} className="underline disabled:opacity-50">
+      {pending ? 'Loading search terms…' : 'Review observed search terms'}
+    </button>
+    {result && result.state !== 'ready' && <p role="status" className="text-xs text-muted">{messages[result.state]}</p>}
+    {result?.state === 'ready' && <>
+      <p role="status" className="text-xs text-muted">Ads Console observations from ad groups that may advertise other products. Use these terms for exploration. Performance figures are unverified.</p>
+      <ul className="max-h-72 space-y-2 overflow-y-auto rounded-md border border-border p-2">
+        {result.candidates.map(candidate => <li key={JSON.stringify([candidate.adGroupId, candidate.target.type, candidate.target.value])}>
+          <p>{candidate.target.value} · {candidate.target.type === 'asin' ? 'Product ASIN' : 'Exact keyword'}</p>
+          <p className="text-xs text-muted">
+            Ad group {candidate.adGroupId} · {candidate.startDate} to {candidate.endDate} · {candidate.capturedRows} of {candidate.totalRows} source rows captured
+          </p>
+          {add && <button type="button" onClick={() => add(candidate)}
+            disabled={canAdd && !canAdd(candidate)} className="text-xs underline disabled:opacity-50">
+            Add {candidate.target.value} to draft
+          </button>}
+        </li>)}
+      </ul>
+    </>}
+  </section>;
+}

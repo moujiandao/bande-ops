@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { asSearchTermTarget, readSearchTermObservations } from './search-term-observations';
+
+const groups = [{ campaignId: '123', adGroupId: '456' }];
+const now = Date.parse('2026-12-12T18:00:00Z');
+const stored = {
+  ad_group_id: '456', campaign_id: '123', start_date: '2026-11-15', end_date: '2026-11-21',
+  observed_at: '2026-12-12T09:00:00Z', source: 'ads-console', captured_rows: 2, total_rows: 15,
+  terms: [{ term: 'Product notebook' }, { term: 'product notebook' }],
+};
+
+describe('search-term observations', () => {
+  it('returns editable targets with group and date provenance, without duplicating spelling variants', () => {
+    expect(readSearchTermObservations([stored], groups, now)).toEqual({ state: 'ready', candidates: [{
+      target: { type: 'exact', value: 'Product notebook' }, adGroupId: '456', startDate: '2026-11-15',
+      endDate: '2026-11-21', capturedRows: 2, totalRows: 15,
+    }] });
+  });
+
+  it.each([
+    { ad_group_id: 'other' }, { campaign_id: 'other' }, { source: 'other' }, { captured_rows: 3 },
+    { observed_at: '2026-12-13T00:00:00Z' },
+  ])('fails closed for inconsistent stored evidence', patch => {
+    expect(readSearchTermObservations([{ ...stored, ...patch }], groups, now)).toEqual({ state: 'unavailable' });
+  });
+
+  it('distinguishes no capture from out-of-window evidence', () => {
+    expect(readSearchTermObservations([], groups, now)).toEqual({ state: 'missing' });
+    expect(readSearchTermObservations([stored], groups, Date.parse('2027-03-03T00:00:00Z'))).toEqual({ state: 'stale' });
+  });
+
+  it('requires a product placement marker to propose a product ASIN', () => {
+    expect(asSearchTermTarget({ term: 'b012345678', target: 'substitutes' })).toEqual({ type: 'asin', value: 'B012345678' });
+    expect(asSearchTermTarget({ term: 'B012345678' })).toEqual({ type: 'exact', value: 'B012345678' });
+    expect(asSearchTermTarget({ term: 'ignore\u0000control' })).toBeNull();
+  });
+});

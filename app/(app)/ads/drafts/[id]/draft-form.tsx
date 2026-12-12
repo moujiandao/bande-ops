@@ -5,6 +5,8 @@ import type { DraftDefaults } from '@/lib/ads/draft-defaults';
 import type { CampaignDraft, DraftTarget, Targeting } from '@/lib/ads/drafts';
 import { draftName } from '@/lib/ads/naming';
 import { checkCampaignName, saveDraft, type CampaignNameCheck } from '../actions';
+import { SearchTermEvidence } from '../../search-term-evidence';
+import type { SearchTermCandidate } from '@/lib/ads/search-term-observations';
 import { TargetEvidence } from '../../target-evidence';
 
 export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTemplate, groupTemplate, defaults = null }: {
@@ -65,6 +67,23 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     if (groupTemplate && group === draftName(groupTemplate ?? '{sku} - {targeting}', sku, targeting)) setGroup(draftName(groupTemplate ?? '{sku} - {targeting}', next, targeting));
     setSku(next);
   }
+  function withSearchTermNote(candidate: SearchTermCandidate) {
+    const source = `Ads Console search term “${candidate.target.value}”, ad group ${candidate.adGroupId}, ${candidate.startDate} to ${candidate.endDate}.`;
+    return notes.split('\n').includes(source) ? notes : [notes, source].filter(Boolean).join('\n');
+  }
+
+  function canAddSearchTerm(candidate: SearchTermCandidate) {
+    return targeting === 'manual' && targetRows.length < 50 && withSearchTermNote(candidate).length <= 5000 &&
+      !targetRows.some(target => target.type === candidate.target.type &&
+        target.value.trim().toLowerCase() === candidate.target.value.toLowerCase());
+  }
+
+  function addSearchTerm(candidate: SearchTermCandidate) {
+    if (!canAddSearchTerm(candidate)) return;
+    setTargetRows([...targetRows, candidate.target]);
+    setNotes(withSearchTermNote(candidate));
+  }
+
   return <form ref={formRef} action={action} className="flex flex-col gap-4 rounded-panel border border-border bg-panel p-5">
     <input type="hidden" name="targets" value={JSON.stringify(targetRows)} />
     <input type="hidden" name="campaign_template" value={campaignTemplate ?? ""} /><input type="hidden" name="ad_group_template" value={groupTemplate ?? ""} />
@@ -96,7 +115,8 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
         <button type="button" className="underline text-sm" onClick={() => setTargetRows(rows => rows.filter((_, i) => i !== index))}>Remove target {index + 1}</button>
       </div>)}
       <button type="button" disabled={targetRows.length >= 50} className="self-start underline text-sm disabled:opacity-50" onClick={() => setTargetRows(rows => [...rows, { type: 'exact', value: '' }])}>Add target</button>
-      <TargetEvidence key={sku} sku={sku} />
+      <TargetEvidence key={`target-${sku}`} sku={sku} />
+      {targeting === 'manual' && <SearchTermEvidence key={`search-${sku}`} sku={sku} add={addSearchTerm} canAdd={canAddSearchTerm} />}
     </fieldset>
     <label className={label}>Keyword or product target notes<textarea className={input} name="target_notes" maxLength={5000} rows={3} value={targets} onChange={(event) => setTargets(event.target.value)} /></label>
     <label className={label}>Daily budget ($)<input className={input} name="daily_budget" type="number" min="0.01" max="1000000" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} /></label>

@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ checkCampaignName: vi.fn() }));
+const mocks = vi.hoisted(() => ({ checkCampaignName: vi.fn(), readProductSearchTerms: vi.fn() }));
+vi.mock('../../search-term-action', () => ({ readProductSearchTerms: mocks.readProductSearchTerms }));
 vi.mock('../../target-evidence-action', () => ({ readTargetEvidence: vi.fn() }));
 vi.mock('../actions', () => ({
   checkCampaignName: mocks.checkCampaignName,
@@ -126,6 +127,27 @@ describe('draft form', () => {
       expect(type.value).toBe('phrase'); expect(value.value).toBe('notes');
       expect(JSON.parse(container.querySelector<HTMLInputElement>('[name=targets]')!.value)).toEqual([{ type: 'phrase', value: 'notes' }]);
     }
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('adds a selected observed term once and records its provenance without overwriting notes', async () => {
+    const container = document.createElement('div'); document.body.append(container);
+    const root = createRoot(container);
+    mocks.readProductSearchTerms.mockResolvedValueOnce({ state: 'ready', candidates: [{
+      target: { type: 'exact', value: 'example notebook' }, adGroupId: '456', startDate: '2026-11-15',
+      endDate: '2026-11-21', capturedRows: 1, totalRows: 5,
+    }] });
+    await act(async () => root.render(<DraftForm draft={null} id="7028d254-f4a2-4e62-af4a-79eff809128e" initialSku="SKU" initialTargeting="manual" campaignTemplate="{sku} {targeting}" groupTemplate="{sku} {targeting}" />));
+    const notes = container.querySelector<HTMLTextAreaElement>('[name=notes]')!;
+    await act(async () => setInput(notes, 'Keep my rationale'));
+    const button = (text: string) => Array.from(container.querySelectorAll('button')).find(item => item.textContent === text)!;
+    await act(async () => button('Review observed search terms').click());
+    expect(mocks.readProductSearchTerms).toHaveBeenCalledWith('SKU');
+    await act(async () => button('Add example notebook to draft').click());
+    expect(JSON.parse(container.querySelector<HTMLInputElement>('[name=targets]')!.value)).toEqual([{ type: 'exact', value: 'example notebook' }]);
+    expect(button('Add example notebook to draft').disabled).toBe(true);
+    expect(notes.value).toContain('Keep my rationale');
+    expect(notes.value).toContain('Ads Console search term “example notebook”, ad group 456, 2026-11-15 to 2026-11-21.');
     await act(async () => root.unmount()); container.remove();
   });
 

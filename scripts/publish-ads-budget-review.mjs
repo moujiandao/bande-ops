@@ -3,9 +3,12 @@
  *
  * node --conditions=react-server scripts/publish-ads-budget-review.mjs \
  *   --check MEMBERSHIP_CONTAINER REPORT_CONTAINER API_CAMPAIGN CONSOLE_CAMPAIGN \
- *   REPORT_ID RECONCILIATION_SAMPLE BUDGET_SAMPLE
+ *   REPORT_ID RECONCILIATION_SAMPLE EVIDENCE_SAMPLE
  *
  * Use --publish and append the disposable local Supabase workdir to write.
+ * --check-search-terms and --publish-search-terms use the same campaign/date
+ * verification, but stage the saved Console search terms instead of budget.
+ * EVIDENCE_SAMPLE names the budget observation or Console search-term capture.
  * Requires the configured Ads profile and independent expected profile/seller IDs.
  * Captures and the campaign crosswalk must already exist in networkless Supabase.
  */
@@ -28,8 +31,10 @@ function required(value, pattern) {
 let stage = 'validating arguments and scope';
 
 async function main() {
-  const [mode, membershipId, reportContainerId, campaignId, consoleCampaignId, reportId, reportSample, budgetSample, workdir, ...rest] = process.argv.slice(2);
-  if (rest.length || !['--check', '--publish'].includes(mode) || !process.execArgv.includes('--conditions=react-server')) {
+  const [mode, membershipId, reportContainerId, campaignId, consoleCampaignId, reportId, reportSample, evidenceSample, workdir, ...rest] = process.argv.slice(2);
+  const searchTerms = mode === '--check-search-terms' || mode === '--publish-search-terms';
+  const checkOnly = mode === '--check' || mode === '--check-search-terms';
+  if (rest.length || !['--check', '--publish', '--check-search-terms', '--publish-search-terms'].includes(mode) || !process.execArgv.includes('--conditions=react-server')) {
     throw new Error('Expected check or publish with explicitly scoped source and local destination.');
   }
   required(membershipId, /^[a-f0-9]{64}$/);
@@ -38,7 +43,7 @@ async function main() {
   required(consoleCampaignId, /^[A-Z0-9]{1,80}$/);
   required(reportId, /^[a-zA-Z0-9_-]{1,128}$/);
   required(reportSample, /^[a-z0-9-]{1,80}$/);
-  required(budgetSample, /^[a-z0-9-]{1,80}$/);
+  required(evidenceSample, /^[a-z0-9-]{1,80}$/);
   const profileId = required(process.env.ADS_CAPTURE_EXPECTED_PROFILE_ID, /^[1-9]\d{0,29}$/);
   const sellerAccountId = required(process.env.ADS_CAPTURE_EXPECTED_SELLER_ID, /^[A-Z0-9]{1,80}$/);
   if (profileId !== process.env.ADS_PROFILE_ID) throw new Error('Profile differs from configured scope.');
@@ -69,13 +74,15 @@ async function main() {
   await Promise.all([confirmCapture(membershipId), confirmCapture(reportContainerId)]);
   const load = async (id, sql) => JSON.parse(await psql(id, sql));
   stage = 'reading isolated source records';
-  const [membership, capture, reconciliation, consoleEvidence, crosswalk] = await Promise.all([
+  const [membership, capture, reconciliation, consoleEvidence, crosswalk, searchArchive] = await Promise.all([
     load(membershipId, "select payload->'payload' from capture.ads_response where payload->>'kind'='membership';"),
-    load(reportContainerId, "select payload->'payload' from capture.ads_response where payload->>'kind'='advertised-product-report';"),
+    searchTerms ? null : load(reportContainerId, "select payload->'payload' from capture.ads_response where payload->>'kind'='advertised-product-report';"),
     load(reportContainerId, `select comparator_evidence from capture.seller_console_comparison where sample='${reportSample}';`),
-    load(reportContainerId, `select evidence from capture.seller_console_budget_reference where sample='${budgetSample}';`),
+    searchTerms ? null : load(reportContainerId, `select evidence from capture.seller_console_budget_reference where sample='${evidenceSample}';`),
     load(reportContainerId, `select payload->'payload' from capture.ads_response
       where payload->>'kind'='console-campaign-crosswalk' and payload->>'sample'='${reportSample}';`),
+    searchTerms ? load(reportContainerId, `select jsonb_build_object('observedAt',recorded_at,'capture',payload->'payload')
+      from capture.ads_response where payload->>'kind'='console-search-term-sample' and payload->>'sample'='${evidenceSample}';`) : null,
   ]);
 
   stage = 'validating campaign, report and Console evidence';
@@ -94,7 +101,18 @@ async function main() {
       selection: { campaignId, consoleCampaignId, reportId }, now: Date.now(),
     };
     try {
-      snapshot = stageCapturedBudget(input);
+      if (searchTerms) {
+        const { stageObservedSearchTerms } = await server.ssrLoadModule('/lib/ads/search-term-capture.ts');
+        const searchInput = { ...input, archive: searchArchive };
+        snapshot = stageObservedSearchTerms(searchInput);
+        if (checkOnly) {
+          const wrongGroup = { ...crosswalk, consoleAdGroupId: crosswalk.consoleAdGroupId + '0' };
+          assert.throws(() => stageObservedSearchTerms({ ...searchInput, crosswalk: wrongGroup }), /reviewed ad group/);
+          assert.equal(snapshot.terms.some(term => Object.keys(term).some(key => key !== 'term' && key !== 'target')), false);
+        }
+      } else {
+        snapshot = stageCapturedBudget(input);
+      }
       if (mode === '--check') {
         const differentConsole = consoleCampaignId + '0';
         const changedReport = capture.report.compressedBase64.replace(/^[A-Za-z0-9]/, char => char === 'A' ? 'B' : 'A');
@@ -143,8 +161,9 @@ async function main() {
   } finally {
     await server.close();
   }
-  if (mode === '--check') {
-    console.log('Verified one scoped campaign. Rejected changed Console scope, report bytes, and report filters.');
+  if (checkOnly) {
+    console.log(searchTerms ? 'Verified scoped Console search-term evidence and rejected a mismatched group.'
+      : 'Verified one scoped campaign. Rejected changed Console scope, report bytes, and report filters.');
     return;
   }
 
@@ -166,23 +185,29 @@ async function main() {
 
   stage = 'publishing and checking the stored snapshot';
   const encoded = Buffer.from(JSON.stringify(snapshot)).toString('base64');
+  const table = searchTerms ? 'public.ads_search_term_observations' : 'public.ads_budget_review_snapshots';
+  const identity = searchTerms ? 'marketplace_id,profile_id,ad_group_id,start_date,end_date' : 'marketplace_id,profile_id,source';
+  const update = searchTerms ? `campaign_id=excluded.campaign_id, observed_at=excluded.observed_at,
+    captured_rows=excluded.captured_rows, total_rows=excluded.total_rows, terms=excluded.terms
+    where excluded.observed_at > previous.observed_at and excluded.campaign_id = previous.campaign_id` :
+    `status=excluded.status, start_date=excluded.start_date, end_date=excluded.end_date, currency=excluded.currency,
+    attribution_basis=excluded.attribution_basis, window_closed_at=excluded.window_closed_at, mature_after=excluded.mature_after,
+    synced_at=excluded.synced_at, expires_at=excluded.expires_at, campaigns=excluded.campaigns
+    where excluded.synced_at > previous.synced_at and excluded.end_date >= previous.end_date`;
   const result = await psql(target.Id, `begin;
 set local role service_role;
 create temporary table incoming on commit drop as
-  select * from jsonb_populate_record(null::public.ads_budget_review_snapshots,convert_from(decode('${encoded}','base64'),'utf8')::jsonb);
-insert into public.ads_budget_review_snapshots as previous
+  select * from jsonb_populate_record(null::${table},convert_from(decode('${encoded}','base64'),'utf8')::jsonb);
+insert into ${table} as previous
   select * from incoming
-  on conflict (marketplace_id,profile_id,source) do update set
-    status=excluded.status, start_date=excluded.start_date, end_date=excluded.end_date, currency=excluded.currency,
-    attribution_basis=excluded.attribution_basis, window_closed_at=excluded.window_closed_at, mature_after=excluded.mature_after,
-    synced_at=excluded.synced_at, expires_at=excluded.expires_at, campaigns=excluded.campaigns
-  where excluded.synced_at > previous.synced_at and excluded.end_date >= previous.end_date;
-select case when exists (select 1 from incoming x join public.ads_budget_review_snapshots s
-  using (marketplace_id,profile_id,source) where to_jsonb(x)=to_jsonb(s))
+  on conflict (${identity}) do update set ${update};
+select case when exists (select 1 from incoming x join ${table} s
+  using (${identity}) where to_jsonb(x)=to_jsonb(s))
   then 'verified' else 'unchanged' end;
 commit;`);
   if (result.trim() !== 'verified') throw new Error('A different equal or newer snapshot already exists.');
-  console.log('Published and verified one campaign in isolated Supabase.');
+  console.log(searchTerms ? 'Published and verified scoped search-term observations in isolated Supabase.'
+    : 'Published and verified one campaign in isolated Supabase.');
 }
 
 main().catch(() => {

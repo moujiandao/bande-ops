@@ -16,6 +16,7 @@ import { configuredProductReport } from '@/lib/ads/product-report-sync';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
 import { SkuForm } from './preferences/sku-form';
+import { SearchTermEvidence } from './search-term-evidence';
 import { TargetEvidence } from './target-evidence';
 import { groupProductMemberships, ProductMembershipDetails } from './product-membership-details';
 import { AdsRefreshButton } from './ads-refresh-button';
@@ -329,7 +330,10 @@ export default async function AdsPage() {
                   {coverageLabels[coverage]}
                   <ProductMembershipDetails evidence={membershipsBySku.get(product.sku)}>
                     {canRefreshCoverage && membership.state === 'current' && coverage !== 'neither' && coverage !== 'unknown' &&
-                      <TargetEvidence key={membership.syncedAt} sku={product.sku} />}
+                      <div key={membership.syncedAt} className="space-y-2">
+                        <TargetEvidence sku={product.sku} />
+                        <SearchTermEvidence sku={product.sku} />
+                      </div>}
                   </ProductMembershipDetails>
                 </td>
                 <td>{performance?.costCents == null ? 'Unknown' : <dl className="min-w-36 space-y-1 text-xs tabular-nums">
