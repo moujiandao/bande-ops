@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import type { AdsApiClient, CaptureAccount } from './client';
 import { mapAdvertisedProductRows, reportIdentifier } from './advertised-product-rows';
-import { decodeProductReportFile } from './product-report-capture';
+import { decodeProductReportFile, requireUnfilteredProductReport } from './product-report-capture';
 import { productReportCutoffs } from './product-report-sync';
 import { readProductReport } from './product-report-snapshot';
 import { DEFAULT_MARKETPLACE } from './types';
@@ -74,22 +74,15 @@ export function stageCapturedBudget({
   ), 'Source captures differ from the approved US Ads account.');
 
   const evidenceScope = reconciliation.selection.scope;
-  const metadata = capture.report.metadata;
   const { startDate, endDate } = evidenceScope;
   assertEvidence(reconciliation.result.status === 'matched' && reconciliation.result.matchedAds > 0 &&
     reconciliation.result.matchedCampaigns > 0 && reconciliation.result.matchedMetrics >= 2 &&
     evidenceScope.profileId === account.profileId && evidenceScope.marketplaceId === marketplaceId &&
     evidenceScope.attributionBasis === SCOPE.attributionBasis && evidenceScope.currency === SCOPE.currency &&
-    evidenceScope.reportTimezone === SCOPE.reportTimezone && metadata.reportId === selection.reportId &&
-    metadata.startDate === startDate && metadata.endDate === endDate && calendarDay(startDate) && calendarDay(endDate) &&
-    metadata.status === 'COMPLETED' && startDate <= endDate, 'Report and Console reconciliation scope do not match.');
+    evidenceScope.reportTimezone === SCOPE.reportTimezone && calendarDay(startDate) && calendarDay(endDate) &&
+    startDate <= endDate, 'Report and Console reconciliation scope do not match.');
 
-  const config = metadata.configuration as Record<string, unknown>;
-  assertEvidence(config?.reportTypeId === 'spAdvertisedProduct' && config.adProduct === 'SPONSORED_PRODUCTS' &&
-    config.timeUnit === 'DAILY' && config.format === 'GZIP_JSON' &&
-    Array.isArray(config.groupBy) && config.groupBy.length === 1 && config.groupBy[0] === 'advertiser' &&
-    (config.filters == null || (Array.isArray(config.filters) && config.filters.length === 0)),
-  'An unfiltered daily Advertised Product report is required.');
+  const metadata = requireUnfilteredProductReport(capture.report.metadata, { reportId: selection.reportId, startDate, endDate });
 
   const generated = timestamp(metadata.generatedAt);
   const membershipAt = timestamp(membership.finishedAt);

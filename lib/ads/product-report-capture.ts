@@ -43,8 +43,8 @@ function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-/** Download a verified, existing report. Metadata is returned without the signed URL. */
-export async function captureExistingProductReport(value: unknown, expected: ExpectedProductReport & { profileId: string; marketplaceId: string }) {
+/** A filtered report cannot establish complete product or campaign coverage. */
+export function requireUnfilteredProductReport(value: unknown, expected: ExpectedProductReport) {
   const metadata = record(value);
   const configuration = record(metadata?.configuration);
   const columns = configuration?.columns;
@@ -55,7 +55,17 @@ export async function captureExistingProductReport(value: unknown, expected: Exp
       !Array.isArray(columns) || !REQUIRED_COLUMNS.every(column => columns.includes(column))) {
     throw new Error('Ads report does not match the expected product-day report and dates.');
   }
+  const filters = configuration.filters;
+  if (filters != null && (!Array.isArray(filters) || filters.length !== 0)) {
+    throw new Error('A filtered Ads report cannot establish complete product coverage.');
+  }
   if (metadata.status !== 'COMPLETED') throw new Error('The existing Ads report has not completed.');
+  return metadata;
+}
+
+/** Download a verified, existing report. Metadata is returned without the signed URL. */
+export async function captureExistingProductReport(value: unknown, expected: ExpectedProductReport & { profileId: string; marketplaceId: string }) {
+  const metadata = requireUnfilteredProductReport(value, expected);
   const { url: rawUrl, urlExpiresAt, fileSize, ...safeMetadata } = metadata;
   const expires = typeof urlExpiresAt === 'string' ? Date.parse(urlExpiresAt) : NaN;
   if (!Number.isFinite(expires) || expires <= Date.now()) throw new Error('Ads report link is expired.');

@@ -9,6 +9,7 @@
  * Requires the configured Ads profile and independent expected profile/seller IDs.
  * Captures and the campaign crosswalk must already exist in networkless Supabase.
  */
+import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -112,6 +113,28 @@ async function main() {
           }
           if (!rejected) throw new Error('The changed capture was accepted.');
         }
+
+        const { captureExistingProductReport } = await server.ssrLoadModule('/lib/ads/product-report-capture.ts');
+        const { metadata } = capture.report;
+        const expected = { reportId, startDate: metadata.startDate, endDate: metadata.endDate, profileId,
+          marketplaceId: membership.marketplaceId };
+        const fetch = globalThis.fetch;
+        let downloaded = false;
+        globalThis.fetch = async () => {
+          downloaded = true;
+          throw new Error('Unexpected download in offline scope test.');
+        };
+        try {
+          for (const filters of [[{ field: 'campaignStatus', values: ['ENABLED'] }], { campaignStatus: 'ENABLED' }]) {
+            const filtered = { ...metadata, configuration: { ...metadata.configuration, filters } };
+            const changed = { ...input, capture: { ...capture, report: { ...capture.report, metadata: filtered } } };
+            assert.throws(() => stageCapturedBudget(changed), /filtered Ads report/);
+            await assert.rejects(captureExistingProductReport(filtered, expected), /filtered Ads report/);
+          }
+          assert.equal(downloaded, false);
+        } finally {
+          globalThis.fetch = fetch;
+        }
       }
     } catch (error) {
       if (error instanceof BudgetEvidenceError) console.error(error.message);
@@ -121,7 +144,7 @@ async function main() {
     await server.close();
   }
   if (mode === '--check') {
-    console.log('Verified one scoped campaign, and rejected changed Console scope and report bytes.');
+    console.log('Verified one scoped campaign. Rejected changed Console scope, report bytes, and report filters.');
     return;
   }
 
