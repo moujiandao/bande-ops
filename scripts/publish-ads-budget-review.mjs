@@ -179,7 +179,7 @@ async function main() {
           if (!rejected) throw new Error('The changed capture was accepted.');
         }
 
-        const { captureExistingProductReport } = await server.ssrLoadModule('/lib/ads/product-report-capture.ts');
+        const { captureExistingProductReport, captureExistingSearchTermReport } = await server.ssrLoadModule('/lib/ads/product-report-capture.ts');
         const { metadata } = capture.report;
         const expected = { reportId, startDate: metadata.startDate, endDate: metadata.endDate, profileId,
           marketplaceId: membership.marketplaceId };
@@ -196,6 +196,7 @@ async function main() {
             assert.throws(() => stageCapturedBudget(changed), /filtered Ads report/);
             await assert.rejects(captureExistingProductReport(filtered, expected), /filtered Ads report/);
           }
+          await assert.rejects(captureExistingSearchTermReport(metadata, expected), /expected Sponsored Products type/);
           assert.equal(downloaded, false);
         } finally {
           globalThis.fetch = fetch;
@@ -210,7 +211,7 @@ async function main() {
   }
   if (checkOnly) {
     console.log(searchTerms ? 'Verified scoped Console search-term evidence and rejected a mismatched group.'
-      : 'Verified one scoped campaign. Rejected changed Console scope, report bytes, and report filters.');
+      : 'Verified one scoped campaign. Rejected changed Console scope, report bytes, filters and an incorrect report type.');
     return;
   }
 

@@ -81,7 +81,7 @@ describe('AdsApiClient', () => {
     }
   });
 
-  it('rejects malformed report IDs or dates before making any request', async () => {
+  it.each(['readExistingProductReport', 'readExistingSearchTermReport'] as const)('%s rejects invalid report scope before making any request', async method => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const client = new AdsApiClient();
@@ -90,8 +90,11 @@ describe('AdsApiClient', () => {
       { reportId: '../../profiles', startDate: '2026-12-01', endDate: '2026-12-02' },
       { reportId: 'report', startDate: '2026-02-30', endDate: '2026-03-01' },
     ]) {
-      await expect(client.readExistingProductReport(account, report)).rejects.toThrow('valid expected date range');
+      await expect(client[method](account, report)).rejects.toThrow('valid expected date range');
     }
+    const validReport = { reportId: 'report', startDate: '2026-11-15', endDate: '2026-11-21' };
+    await expect(client[method](expected, validReport)).rejects.toThrow('production only');
+    await expect(client[method](account, validReport)).rejects.toThrow('expected environment');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -43,34 +43,68 @@ function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-/** A filtered report cannot establish complete product or campaign coverage. */
-export function requireUnfilteredProductReport(value: unknown, expected: ExpectedProductReport) {
+function requireDailyReport(value: unknown, expected: ExpectedProductReport, specification: {
+  reportTypeId: 'spAdvertisedProduct' | 'spSearchTerm';
+  groupBy: 'advertiser' | 'searchTerm';
+  columns: readonly string[];
+}) {
   const metadata = record(value);
   const configuration = record(metadata?.configuration);
   const columns = configuration?.columns;
   if (metadata?.reportId !== expected.reportId || metadata.startDate !== expected.startDate || metadata.endDate !== expected.endDate ||
-      configuration?.adProduct !== 'SPONSORED_PRODUCTS' || configuration.reportTypeId !== 'spAdvertisedProduct' ||
+      configuration?.adProduct !== 'SPONSORED_PRODUCTS' || configuration.reportTypeId !== specification.reportTypeId ||
       configuration.timeUnit !== 'DAILY' || configuration.format !== 'GZIP_JSON' ||
-      !Array.isArray(configuration.groupBy) || configuration.groupBy.length !== 1 || configuration.groupBy[0] !== 'advertiser' ||
-      !Array.isArray(columns) || !REQUIRED_COLUMNS.every(column => columns.includes(column))) {
-    throw new Error('Ads report does not match the expected product-day report and dates.');
+      !Array.isArray(configuration.groupBy) || configuration.groupBy.length !== 1 || configuration.groupBy[0] !== specification.groupBy ||
+      !Array.isArray(columns) || !specification.columns.every(column => columns.includes(column))) {
+    throw new Error('Ads report does not match the expected Sponsored Products type, columns and dates.');
   }
+  if (metadata.status !== 'COMPLETED') throw new Error('The existing Ads report has not completed.');
+  return { metadata, configuration };
+}
+
+/** A filtered report cannot establish complete product or campaign coverage. */
+export function requireUnfilteredProductReport(value: unknown, expected: ExpectedProductReport) {
+  const { metadata, configuration } = requireDailyReport(value, expected, {
+    reportTypeId: 'spAdvertisedProduct', groupBy: 'advertiser', columns: REQUIRED_COLUMNS,
+  });
   const filters = configuration.filters;
   if (filters != null && (!Array.isArray(filters) || filters.length !== 0)) {
     throw new Error('A filtered Ads report cannot establish complete product coverage.');
   }
-  if (metadata.status !== 'COMPLETED') throw new Error('The existing Ads report has not completed.');
   return metadata;
+}
+
+function downloadExistingReport(metadata: Record<string, unknown>) {
+  const expires = typeof metadata.urlExpiresAt === 'string' ? Date.parse(metadata.urlExpiresAt) : NaN;
+  if (!Number.isFinite(expires) || expires <= Date.now()) throw new Error('Ads report link is expired.');
+  return readReportFile(metadata.url, metadata.fileSize);
 }
 
 /** Download a verified, existing report. Metadata is returned without the signed URL. */
 export async function captureExistingProductReport(value: unknown, expected: ExpectedProductReport & { profileId: string; marketplaceId: string }) {
   const metadata = requireUnfilteredProductReport(value, expected);
-  const { url: rawUrl, urlExpiresAt, fileSize, ...safeMetadata } = metadata;
-  const expires = typeof urlExpiresAt === 'string' ? Date.parse(urlExpiresAt) : NaN;
-  if (!Number.isFinite(expires) || expires <= Date.now()) throw new Error('Ads report link is expired.');
-  const { rows, ...file } = await readReportFile(rawUrl, fileSize);
+  const { url: _url, urlExpiresAt: _expires, fileSize: _size, ...safeMetadata } = metadata;
+  const { rows, ...file } = await downloadExistingReport(metadata);
   return { metadata: safeMetadata, ...file, mapping: mapAdvertisedProductRows(rows, expected) };
+}
+
+/** Capture raw bytes for comparison. Filters may narrow search-term coverage. */
+export async function captureExistingSearchTermReport(value: unknown, expected: ExpectedProductReport) {
+  const { metadata, configuration } = requireDailyReport(value, expected, {
+    reportTypeId: 'spSearchTerm', groupBy: 'searchTerm',
+    columns: ['date', 'campaignId', 'adGroupId', 'searchTerm', 'clicks', 'cost', 'purchases7d', 'sales7d'],
+  });
+  const { compressedBase64, rowCount } = await downloadExistingReport(metadata);
+  return {
+    metadata: {
+      ...expected, status: metadata.status, generatedAt: metadata.generatedAt,
+      configuration: {
+        adProduct: configuration.adProduct, reportTypeId: configuration.reportTypeId, timeUnit: configuration.timeUnit,
+        format: configuration.format, groupBy: configuration.groupBy, columns: configuration.columns, filters: configuration.filters,
+      },
+    },
+    compressedBase64, rowCount,
+  };
 }
 
 export async function readReportFile(rawUrl: unknown, fileSize: unknown) {
@@ -120,6 +154,6 @@ export function decodeProductReportFile(compressed: Buffer): Record<string, unkn
   } catch {
     throw new Error('Ads report was not a supported compressed JSON file.');
   }
-  if (!Array.isArray(rows) || rows.length === 0) throw new Error('Ads report had no product-day rows.');
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error('Ads report had no data rows.');
   return rows as Record<string, unknown>[];
 }

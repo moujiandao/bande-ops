@@ -1,6 +1,8 @@
 /**
  * Local-only capture using the existing Ads client and a fresh, networkless
  * Supabase Postgres container. Run under Node's react-server condition.
+ * --capture-search-report reads a completed report using ADS_CAPTURE_SEARCH_REPORT_ID,
+ * ADS_CAPTURE_SEARCH_REPORT_START and ADS_CAPTURE_SEARCH_REPORT_END.
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -88,8 +90,8 @@ commit;`);
 async function main() {
   if (!process.execArgv.includes('--conditions=react-server')) throw new Error('Run with --conditions=react-server.');
   const [mode, ...extra] = process.argv.slice(2);
-  if (extra.length || !['--check-isolation', '--capture', '--capture-report', '--capture-targets'].includes(mode)) {
-    throw new Error('Choose --check-isolation, --capture, --capture-report or --capture-targets.');
+  if (extra.length || !['--check-isolation', '--capture', '--capture-report', '--capture-search-report', '--capture-targets'].includes(mode)) {
+    throw new Error('Choose --check-isolation, --capture, --capture-report, --capture-search-report or --capture-targets.');
   }
   let server;
   let sink;
@@ -97,10 +99,12 @@ async function main() {
   let stage = 'validating arguments';
   try {
     const live = mode !== '--check-isolation';
-    const report = mode === '--capture-report' ? {
-      reportId: process.env.ADS_CAPTURE_REPORT_ID?.trim(),
-      startDate: process.env.ADS_CAPTURE_REPORT_START?.trim(),
-      endDate: process.env.ADS_CAPTURE_REPORT_END?.trim(),
+    const searchReport = mode === '--capture-search-report';
+    const reportPrefix = searchReport ? 'ADS_CAPTURE_SEARCH_REPORT' : 'ADS_CAPTURE_REPORT';
+    const report = searchReport || mode === '--capture-report' ? {
+      reportId: process.env[`${reportPrefix}_ID`]?.trim(),
+      startDate: process.env[`${reportPrefix}_START`]?.trim(),
+      endDate: process.env[`${reportPrefix}_END`]?.trim(),
     } : null;
     const groups = mode === '--capture-targets' ? JSON.parse(process.env.ADS_CAPTURE_TARGET_GROUPS ?? 'null') : null;
     if (mode === '--capture-targets' && !Array.isArray(groups)) throw new Error('Set the authorized ad groups.');
@@ -131,6 +135,11 @@ async function main() {
         throw new Error('The configured Ads mode or profile differs from the authorized scope.');
       }
     }
+    if (report) {
+      stage = 'validating the existing report ID and dates';
+      const { assertExpectedProductReport } = await server.ssrLoadModule('/lib/ads/product-report-capture.ts');
+      assertExpectedProductReport(report);
+    }
     stage = 'preparing the isolated database';
     sink = await prepareCapture();
     if (!live) {
@@ -142,9 +151,18 @@ async function main() {
     stage = groups ? 'reading and storing scoped Ads targets' : report
       ? 'reading and storing the existing scoped Ads report' : 'reading and storing the scoped Ads membership pages';
     const client = new AdsApiClient();
-    const payload = groups ? await client.readTargetEvidencePages(account, groups) : report
-      ? await client.readExistingProductReport(account, report) : await client.readMembershipPages(account);
-    await sink.store({ kind: groups ? 'draft-targets' : report ? 'advertised-product-report' : 'membership', payload });
+    let kind = 'membership';
+    let payload;
+    if (groups) {
+      kind = 'draft-targets';
+      payload = await client.readTargetEvidencePages(account, groups);
+    } else if (report) {
+      kind = searchReport ? 'search-term-report' : 'advertised-product-report';
+      payload = searchReport ? await client.readExistingSearchTermReport(account, report) : await client.readExistingProductReport(account, report);
+    } else {
+      payload = await client.readMembershipPages(account);
+    }
+    await sink.store({ kind, payload });
     retain = true;
     console.log(`Stored one Ads capture in isolated container ${sink.id}.`);
   } catch {

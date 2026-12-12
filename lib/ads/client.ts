@@ -11,7 +11,7 @@ import { getAdsConfig, type AdsConfig } from './config';
 import { DEFAULT_MARKETPLACE } from './types';
 import type { Campaign, CampaignMetrics, CampaignState } from './types';
 import { parseV3Campaign } from './v3';
-import { assertExpectedProductReport, captureExistingProductReport, REPORT_METADATA_MEDIA_TYPE, type ExpectedProductReport } from './product-report-capture';
+import { assertExpectedProductReport, captureExistingProductReport, captureExistingSearchTermReport, REPORT_METADATA_MEDIA_TYPE, type ExpectedProductReport } from './product-report-capture';
 
 /**
  * The single test seam for the Ads module.
@@ -437,16 +437,27 @@ export class AdsApiClient implements AdsClient {
 
   /** Read a completed report that already exists. No report is created. */
   async readExistingProductReport(expected: CaptureAccount, report: ExpectedProductReport) {
+    const { scope, metadata } = await this.readExistingReportMetadata(expected, report);
+    return { ...scope, report: await captureExistingProductReport(metadata, { ...report, profileId: scope.profileId, marketplaceId: scope.marketplaceId }) };
+  }
+
+  async readExistingSearchTermReport(expected: CaptureAccount, report: ExpectedProductReport) {
+    const { scope, metadata } = await this.readExistingReportMetadata(expected, report);
+    return { ...scope, report: await captureExistingSearchTermReport(metadata, report) };
+  }
+
+  private async readExistingReportMetadata(expected: CaptureAccount, report: ExpectedProductReport) {
     assertExpectedProductReport(report);
     if (expected.source !== 'production') throw new Error('The verified report storage endpoint is production only.');
     const signal = AbortSignal.timeout(120_000);
     const scope = await this.verifyCaptureAccount(expected, signal);
     const metadata = await this.request<unknown>({
+      method: 'GET',
       path: `/reporting/reports/${report.reportId}`,
       mediaType: REPORT_METADATA_MEDIA_TYPE,
       captureSignal: signal,
     });
-    return { ...scope, report: await captureExistingProductReport(metadata, { ...report, profileId: scope.profileId, marketplaceId: scope.marketplaceId }) };
+    return { scope, metadata };
   }
 
   async readTargetEvidencePages(expected: CaptureAccount, groups: readonly TargetEvidenceGroup[]) {
