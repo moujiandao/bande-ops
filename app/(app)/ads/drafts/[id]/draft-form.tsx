@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from 'react';
 import type { DraftDefaults } from '@/lib/ads/draft-defaults';
 import type { CampaignDraft, DraftTarget, Targeting } from '@/lib/ads/drafts';
-import { draftName } from '@/lib/ads/naming';
+import { DEFAULT_DRAFT_TEMPLATE, MAX_DRAFT_DESCRIPTOR_LENGTH, draftName, needsDraftDescriptor } from '@/lib/ads/naming';
 import { checkCampaignName, saveDraft, type CampaignNameCheck } from '../actions';
 import { SearchTermEvidence } from '../../search-term-evidence';
 import type { SearchTermCandidate } from '@/lib/ads/search-term-observations';
@@ -23,6 +23,8 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
   const [evidenceStart, setEvidenceStart] = useState(draft?.evidence_start ?? '');
   const [evidenceEnd, setEvidenceEnd] = useState(draft?.evidence_end ?? '');
   const [targeting, setTargeting] = useState<Targeting>(initialTargeting);
+  const [descriptor, setDescriptor] = useState(draft?.name_descriptor ?? '');
+  const requiresDescriptor = needsDraftDescriptor(campaignTemplate, groupTemplate);
   const formRef = useRef<HTMLFormElement>(null);
   const targetingRef = useRef<HTMLSelectElement>(null);
   const strategyRef = useRef<HTMLSelectElement>(null);
@@ -36,10 +38,10 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
       });
     }
   });
-  const [campaign, setCampaign] = useState(draft?.campaign_name ?? draftName(campaignTemplate ?? '{sku} - {targeting}', initialSku, initialTargeting));
+  const [campaign, setCampaign] = useState(draft?.campaign_name ?? draftName(campaignTemplate ?? DEFAULT_DRAFT_TEMPLATE, initialSku, initialTargeting));
   const [nameCheck, setNameCheck] = useState<{ draftId: string; name: string; result: CampaignNameCheck } | null>(null);
   const [checkingName, setCheckingName] = useState(false);
-  const [group, setGroup] = useState(draft?.ad_group_name ?? draftName(groupTemplate ?? '{sku} - {targeting}', initialSku, initialTargeting));
+  const [group, setGroup] = useState(draft?.ad_group_name ?? draftName(groupTemplate ?? DEFAULT_DRAFT_TEMPLATE, initialSku, initialTargeting));
   const input = 'rounded-md border border-border bg-panel px-3 py-2 text-sm text-foreground';
   const label = 'flex flex-col gap-1 text-sm font-medium';
   const checkedName = campaign.trim();
@@ -57,16 +59,30 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     }
   }
 
+  function updateGeneratedNames(nextSku: string, nextMode: Targeting, nextDescriptor: string) {
+    if (campaignTemplate && campaign === draftName(campaignTemplate, sku, targeting, descriptor)) {
+      setCampaign(draftName(campaignTemplate, nextSku, nextMode, nextDescriptor));
+    }
+    if (groupTemplate && group === draftName(groupTemplate, sku, targeting, descriptor)) {
+      setGroup(draftName(groupTemplate, nextSku, nextMode, nextDescriptor));
+    }
+  }
+
   function changeTargeting(next: Targeting) {
-    if (campaignTemplate && campaign === draftName(campaignTemplate ?? '{sku} - {targeting}', sku, targeting)) setCampaign(draftName(campaignTemplate ?? '{sku} - {targeting}', sku, next));
-    if (groupTemplate && group === draftName(groupTemplate ?? '{sku} - {targeting}', sku, targeting)) setGroup(draftName(groupTemplate ?? '{sku} - {targeting}', sku, next));
+    updateGeneratedNames(sku, next, descriptor);
     setTargeting(next);
   }
+
   function changeSku(next: string) {
-    if (campaignTemplate && campaign === draftName(campaignTemplate ?? '{sku} - {targeting}', sku, targeting)) setCampaign(draftName(campaignTemplate ?? '{sku} - {targeting}', next, targeting));
-    if (groupTemplate && group === draftName(groupTemplate ?? '{sku} - {targeting}', sku, targeting)) setGroup(draftName(groupTemplate ?? '{sku} - {targeting}', next, targeting));
+    updateGeneratedNames(next, targeting, descriptor);
     setSku(next);
   }
+
+  function changeDescriptor(next: string) {
+    updateGeneratedNames(sku, targeting, next);
+    setDescriptor(next);
+  }
+
   function withSearchTermNote(candidate: SearchTermCandidate) {
     const kind = candidate.target.type === 'asin' ? 'product placement' : 'search term';
     const source = `Ads Console ${kind} “${candidate.target.value}”, ad group ${candidate.adGroupId}, ${candidate.startDate} to ${candidate.endDate}.`;
@@ -92,6 +108,7 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
     <label className={label}>SKU<input className={input} name="sku" required maxLength={200} value={sku} onChange={(event) => changeSku(event.target.value)} /></label>
     <label className={label}>Targeting<select ref={targetingRef} className={input} name="targeting" value={targeting} onChange={(event) => changeTargeting(event.target.value as Targeting)}><option value="automatic">Automatic</option><option value="manual">Manual</option></select></label>
+    {requiresDescriptor && <label className={label}>Name descriptor<input className={input} name="name_descriptor" required maxLength={MAX_DRAFT_DESCRIPTOR_LENGTH} value={descriptor} onChange={(event) => changeDescriptor(event.target.value)} /></label>}
     <label className={label}>Campaign name<input className={input} name="campaign_name" required maxLength={255} value={campaign} onChange={(event) => setCampaign(event.target.value)} /></label>
     <div className="flex flex-col items-start gap-1 text-xs">
       <button type="button" className="underline disabled:opacity-50" onClick={reviewCampaignName} disabled={checkingName || !checkedName || checkedName.length > 255}>

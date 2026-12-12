@@ -1,4 +1,4 @@
-import { validateDraftTemplate } from './naming';
+import { MAX_DRAFT_DESCRIPTOR_LENGTH, needsDraftDescriptor, validateDraftTemplate } from './naming';
 
 export type DraftTarget = { type: 'broad' | 'phrase' | 'exact' | 'asin'; value: string };
 
@@ -21,6 +21,7 @@ export interface CampaignDraft {
   targets: DraftTarget[];
   version: number;
   updated_at: string;
+  name_descriptor: string | null;
   campaign_template: string | null;
   ad_group_template: string | null;
 }
@@ -95,14 +96,25 @@ export function parseDraft(form: FormData) {
   });
   const [evidenceStart, evidenceEnd] = dates;
   if (Boolean(evidenceStart) !== Boolean(evidenceEnd) || (evidenceStart && evidenceEnd && evidenceStart > evidenceEnd)) throw new Error('Enter an evidence start and end date in order.');
+  const campaignTemplate = template(form, 'campaign_template');
+  const groupTemplate = template(form, 'ad_group_template');
+  let descriptor = null;
+  if (needsDraftDescriptor(campaignTemplate, groupTemplate)) {
+    const value = form.get('name_descriptor');
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > MAX_DRAFT_DESCRIPTOR_LENGTH || /[\r\n\u0085\u2028\u2029]/.test(value)) {
+      throw new Error(`Enter a name descriptor of 1 to ${MAX_DRAFT_DESCRIPTOR_LENGTH} characters on one line.`);
+    }
+    descriptor = value.trim();
+  }
   return {
     evidence_start: evidenceStart,
     evidence_end: evidenceEnd,
     targets: parseTargets(form, targeting),
     bidding_strategy: strategy || null,
     target_notes: targetNotes || '',
-    campaign_template: template(form, 'campaign_template'),
-    ad_group_template: template(form, 'ad_group_template'),
+    name_descriptor: descriptor,
+    campaign_template: campaignTemplate,
+    ad_group_template: groupTemplate,
     sku: field(form, 'sku', 200),
     targeting,
     campaign_name: field(form, 'campaign_name', 255),

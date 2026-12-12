@@ -24,6 +24,18 @@ describe('campaign draft input', () => {
       expect(() => parseDraft(input)).toThrow('evidence');
     }
   });
+  it('requires a short descriptor only when a saved template uses it', () => {
+    const input = form();
+    expect(parseDraft(input).name_descriptor).toBeNull();
+    input.set('ad_group_template', '{sku} {targeting} {descriptor}');
+    for (const value of ['', 'x'.repeat(61), 'one\ntwo', 'one\u2028two']) {
+      input.set('name_descriptor', value);
+      expect(() => parseDraft(input)).toThrow('name descriptor');
+    }
+    input.set('name_descriptor', '  branded search  ');
+    expect(parseDraft(input).name_descriptor).toBe('branded search');
+  });
+
   it('preserves optional amounts as unknown and parses entered currency', () => {
     expect(parseDraft(form())).toMatchObject({ daily_budget: 12.5, default_bid: null });
   });
