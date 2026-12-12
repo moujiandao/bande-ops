@@ -10,13 +10,14 @@ import { getDataSourceMode } from '@/lib/env/mode';
 import { readProductReport, type ProductReportSnapshot } from '@/lib/ads/product-report-snapshot';
 import { productReview } from '@/lib/ads/product-review';
 import { readBudgetReview } from '@/lib/ads/budget-review';
-import { refreshAdsMembershipAction, syncAdsAction } from './actions';
+import { refreshAdsMembershipAction, refreshAdsProductReportAction, syncAdsAction } from './actions';
 import { configuredMembershipAccount } from '@/lib/ads/membership-sync';
+import { configuredProductReport } from '@/lib/ads/product-report-sync';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
 import { SkuForm } from './preferences/sku-form';
 import { groupProductMemberships, ProductMembershipDetails } from './product-membership-details';
-import { RefreshCoverageButton } from './refresh-coverage-button';
+import { AdsRefreshButton } from './ads-refresh-button';
 
 /**
  * Ads (Module 2, slices A1 + A2 + A4) — Sponsored Products campaign list with
@@ -107,7 +108,7 @@ async function loadProductReport(): Promise<ProductReportSnapshot> {
   const marketplaceId = DEFAULT_MARKETPLACE.id;
   try {
     const result = await createAdminClient().from('ads_product_report_snapshots')
-      .select('marketplace_id, profile_id, status, attribution_basis, currency, start_date, end_date, window_closed_at, synced_at, expires_at, mature_after, observations')
+      .select('marketplace_id, profile_id, status, attribution_basis, currency, start_date, end_date, window_closed_at, synced_at, expires_at, mature_after, observations, last_attempt_at, last_complete_at')
       .eq('marketplace_id', marketplaceId).eq('profile_id', profileId)
       .eq('source', getDataSourceMode().ads).maybeSingle();
     return result.error ? { state: 'unavailable' } : readProductReport(result.data, { marketplaceId, profileId }, Date.now());
@@ -141,6 +142,8 @@ export default async function AdsPage() {
   // change budgets. Staff see recommendations but not the action buttons.
   const sessionUser = await loadSessionUser(supabase);
   const isOwner = sessionUser?.role === 'owner';
+  const canRefreshCoverage = !!sessionUser && configuredMembershipAccount() !== null && getDataSourceMode().ads === 'production';
+  const canRefreshReport = canRefreshCoverage && configuredProductReport() !== null;
 
   const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, membership, report, thresholdsRes, budgetSnapshot] = await Promise.all([
     supabase
@@ -220,7 +223,7 @@ export default async function AdsPage() {
       membershipFresh: membership.state === 'current',
       performance: report.daysBySku.get(product.sku) ?? [],
       report: report.scope,
-      reportFresh: report.state !== 'stale',
+      reportFresh: report.state === 'current' || report.state === 'provisional',
       reportMature: report.mature,
       active: coverage !== 'unknown' && coverage !== 'neither' ? true : null,
       thresholds,
@@ -285,10 +288,15 @@ export default async function AdsPage() {
 
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><div className="flex gap-4"><Link className="text-sm underline" href="/ads/preferences">Ads preferences</Link><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div></div>
-        {sessionUser && configuredMembershipAccount() && getDataSourceMode().ads === 'production' && (
-          <form action={refreshAdsMembershipAction}>
-            <RefreshCoverageButton />
-          </form>
+        {canRefreshCoverage && (
+          <div className="flex flex-wrap gap-2">
+            <form action={refreshAdsMembershipAction}>
+              <AdsRefreshButton label="Refresh product coverage" pendingLabel="Refreshing product coverage…" />
+            </form>
+            {canRefreshReport && <form action={refreshAdsProductReportAction}>
+              <AdsRefreshButton label="Refresh product report" pendingLabel="Refreshing product report…" />
+            </form>}
+          </div>
         )}
         <p className="text-sm text-muted">{membership.state === 'current'
           ? <>Enabled campaign coverage as of <time dateTime={membership.syncedAt}>{formatTimestamp(membership.syncedAt)}</time>.</>
@@ -300,8 +308,11 @@ export default async function AdsPage() {
           </p>
         )}
         <p className="text-sm text-muted">{'scope' in report
-          ? `Product report: ${report.scope.startDate} to ${report.scope.endDate} (${report.scope.attributionBasis}, USD). ${report.state === 'stale' ? (report.mature ? 'Stale. Recommendations are unavailable.' : 'Stale and provisional. Recommendations are unavailable.') : report.state === 'provisional' ? 'Provisional. Attribution was still settling when this report was pulled.' : 'Mature zero-purchase spend is shown first.'}`
+          ? `Product report: ${report.scope.startDate} to ${report.scope.endDate} (${report.scope.attributionBasis}, USD). ${report.state === 'incomplete' ? 'Latest refresh incomplete. Showing the last complete report. Recommendations are unavailable.' : report.state === 'stale' ? (report.mature ? 'Stale. Recommendations are unavailable.' : 'Stale and provisional. Recommendations are unavailable.') : report.state === 'provisional' ? 'Provisional. Attribution was still settling when this report was generated.' : 'Mature zero-purchase spend is shown first.'}`
           : reportMessages[report.state]}</p>
+        {'scope' in report && report.attemptAt && <p className="text-xs text-muted">
+          Last report attempt <time dateTime={report.attemptAt}>{formatTimestamp(report.attemptAt)}</time>.
+        </p>}
         {thresholdsRes.error && <p role="alert" className="text-sm text-muted">Waste review thresholds could not be loaded.</p>}
         <p className="text-sm text-muted">Account target ACOS: {productTarget}. Break-even ACOS uses the saved costs and selling price for each SKU.</p>
         {productError ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Eligibility</th><th>Economics</th><th>Draft</th></tr></thead><tbody>

@@ -99,6 +99,7 @@ interface AdsProfileResponse {
   profileId?: unknown;
   countryCode?: unknown;
   currencyCode?: unknown;
+  timezone?: unknown;
   accountInfo?: { id?: unknown; type?: unknown; marketplaceStringId?: unknown };
 }
 

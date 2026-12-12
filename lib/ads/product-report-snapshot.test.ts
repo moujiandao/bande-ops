@@ -42,4 +42,18 @@ describe('product report snapshots', () => {
     expect(readProductReport({ ...snapshot, synced_at: '2026-12-01T00:01:00Z' }, expected, now).state).toBe('unavailable');
     expect(readProductReport({ ...snapshot, window_closed_at: '2026-11-30T00:00:00Z' }, expected, now).state).toBe('unavailable');
   });
+
+  it('offers historical metrics after an incomplete attempt with a retained completed report', () => {
+    const report = readProductReport({
+      ...snapshot, status: 'incomplete', last_attempt_at: new Date(now).toISOString(), last_complete_at: snapshot.synced_at,
+    }, expected, now);
+    expect(report).toMatchObject({ state: 'incomplete', attemptAt: new Date(now).toISOString() });
+    if (!('scope' in report)) throw new Error('Expected retained report scope');
+    expect(productPerformance('SKU', report.daysBySku.get('SKU') ?? [], report.scope).salesCents).toBe(0);
+  });
+
+  it('does not display legacy incomplete rows as the last complete report', () => {
+    const partial = { ...snapshot, status: 'incomplete', last_attempt_at: new Date(now).toISOString(), last_complete_at: null };
+    expect(readProductReport(partial, expected, now)).toEqual({ state: 'incomplete' });
+  });
 });

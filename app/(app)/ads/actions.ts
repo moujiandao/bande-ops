@@ -7,6 +7,7 @@ import { syncCampaigns, syncCampaignMetrics } from '@/lib/ads/sync';
 import { requireUser } from '@/lib/auth/guard';
 import { getDataSourceMode } from '@/lib/env/mode';
 import { configuredMembershipAccount, syncAdsMembership } from '@/lib/ads/membership-sync';
+import { configuredProductReport, syncAdsProductReport } from '@/lib/ads/product-report-sync';
 
 /**
  * Server action that triggers an Ads campaign sync from the /ads page.
@@ -42,6 +43,20 @@ export async function refreshAdsMembershipAction(): Promise<void> {
     account,
     client: new AdsApiClient(),
     publish: snapshot => admin.rpc('ads_record_membership_refresh', snapshot),
+  });
+  revalidatePath('/ads');
+}
+
+export async function refreshAdsProductReportAction(): Promise<void> {
+  await requireUser();
+  const account = configuredMembershipAccount();
+  const expected = configuredProductReport();
+  if (!account || !expected || getDataSourceMode().ads !== 'production') return;
+  const admin = createAdminClient();
+  await syncAdsProductReport({
+    account, expected,
+    client: new AdsApiClient(),
+    publish: input => admin.rpc('ads_record_product_report_refresh', input),
   });
   revalidatePath('/ads');
 }
