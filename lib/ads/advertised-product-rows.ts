@@ -14,7 +14,7 @@ export type ProductRowMapping =
   | { state: 'unusable'; reason: 'invalid identity or scope' | 'duplicate ad-day' | 'empty report'; rowNumber: number | null };
 
 const numberLiteral = Symbol('report number literal');
-const numericColumns = new Set(['adId', 'cost', 'sales7d', 'attributedSalesSameSku7d', 'clicks', 'purchases7d']);
+const numericColumns = new Set(['adId', 'adGroupId', 'campaignId', 'cost', 'sales7d', 'attributedSalesSameSku7d', 'clicks', 'purchases7d']);
 
 /** Retain number tokens before JSON.parse's IEEE-754 conversion loses precision. */
 export function preserveReportNumber(key: string, value: unknown, context?: { source: string }): unknown {
@@ -45,7 +45,7 @@ function count(value: unknown): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-function adIdentifier(value: unknown): string | null {
+export function reportIdentifier(value: unknown): string | null {
   const raw = typeof value === 'string' ? value : literal(value);
   return raw && /^[1-9]\d*$/.test(raw) ? raw : null;
 }
@@ -66,7 +66,7 @@ export function mapAdvertisedProductRows(rows: unknown[], scope: Scope): Product
     const invalid = { state: 'unusable', reason: 'invalid identity or scope', rowNumber } as const;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return invalid;
     const row = item as Record<string, unknown>;
-    const adId = adIdentifier(row.adId);
+    const adId = reportIdentifier(row.adId);
     const day = row.date;
     if (!adId || typeof row.advertisedSku !== 'string' || row.advertisedSku.trim() === '' ||
         row.campaignBudgetCurrencyCode !== 'USD' || !isReportDay(day) || day < scope.startDate || day > scope.endDate) return invalid;

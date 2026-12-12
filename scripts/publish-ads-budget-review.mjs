@@ -1,0 +1,168 @@
+/**
+ * Replay one reconciled campaign from existing Ads captures into local Supabase.
+ *
+ * node --conditions=react-server scripts/publish-ads-budget-review.mjs \
+ *   --check MEMBERSHIP_CONTAINER REPORT_CONTAINER API_CAMPAIGN CONSOLE_CAMPAIGN \
+ *   REPORT_ID RECONCILIATION_SAMPLE BUDGET_SAMPLE
+ *
+ * Use --publish and append the disposable local Supabase workdir to write.
+ * Requires the configured Ads profile and independent expected profile/seller IDs.
+ * Captures and the campaign crosswalk must already exist in networkless Supabase.
+ */
+import { execFile } from 'node:child_process';
+import { readFile, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { createServer } from 'vite';
+
+const exec = promisify(execFile);
+const childEnv = { PATH: process.env.PATH, HOME: process.env.HOME };
+const IMAGE = 'public.ecr.aws/supabase/postgres:17.11.0.004';
+
+function required(value, pattern) {
+  if (typeof value !== 'string' || !pattern.test(value)) throw new Error('Missing or invalid scoped input.');
+  return value;
+}
+
+let stage = 'validating arguments and scope';
+
+async function main() {
+  const [mode, membershipId, reportContainerId, campaignId, consoleCampaignId, reportId, reportSample, budgetSample, workdir, ...rest] = process.argv.slice(2);
+  if (rest.length || !['--check', '--publish'].includes(mode) || !process.execArgv.includes('--conditions=react-server')) {
+    throw new Error('Expected check or publish with explicitly scoped source and local destination.');
+  }
+  required(membershipId, /^[a-f0-9]{64}$/);
+  required(reportContainerId, /^[a-f0-9]{64}$/);
+  required(campaignId, /^[1-9]\d{0,29}$/);
+  required(consoleCampaignId, /^[A-Z0-9]{1,80}$/);
+  required(reportId, /^[a-zA-Z0-9_-]{1,128}$/);
+  required(reportSample, /^[a-z0-9-]{1,80}$/);
+  required(budgetSample, /^[a-z0-9-]{1,80}$/);
+  const profileId = required(process.env.ADS_CAPTURE_EXPECTED_PROFILE_ID, /^[1-9]\d{0,29}$/);
+  const sellerAccountId = required(process.env.ADS_CAPTURE_EXPECTED_SELLER_ID, /^[A-Z0-9]{1,80}$/);
+  if (profileId !== process.env.ADS_PROFILE_ID) throw new Error('Profile differs from configured scope.');
+
+  const docker = async (args, input) => {
+    const call = exec('docker', args, { env: childEnv, timeout: 30_000, maxBuffer: 32 * 1024 * 1024 });
+    if (input !== undefined) {
+      call.child.stdin.on('error', () => {});
+      call.child.stdin.end(input);
+    }
+    return (await call).stdout;
+  };
+  const context = (await docker(['context', 'show'])).trim();
+  const host = (await docker(['context', 'inspect', context, '--format', '{{.Endpoints.docker.Host}}'])).trim();
+  if (!host.startsWith('unix://')) throw new Error('A local Docker socket is required.');
+  const run = (args, input) => docker(['--context', context, ...args], input);
+  const inspect = async id => JSON.parse(await run(['inspect', '--type', 'container', id]))[0];
+  const psql = (container, sql) => run(['exec', '-i', container, 'psql', '-XqAt', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'], sql);
+  async function confirmCapture(id) {
+    const info = await inspect(id);
+    if (info.Id !== id || !info.State.Running || info.Config.Image !== IMAGE ||
+        !info.Config.Labels['bande-ops.ads-capture'] || info.HostConfig.NetworkMode !== 'none' ||
+        Object.keys(info.HostConfig.PortBindings ?? {}).length || info.Mounts.some(mount => mount.Type === 'bind')) {
+      throw new Error('Source is not an isolated capture.');
+    }
+  }
+
+  await Promise.all([confirmCapture(membershipId), confirmCapture(reportContainerId)]);
+  const load = async (id, sql) => JSON.parse(await psql(id, sql));
+  stage = 'reading isolated source records';
+  const [membership, capture, reconciliation, consoleEvidence, crosswalk] = await Promise.all([
+    load(membershipId, "select payload->'payload' from capture.ads_response where payload->>'kind'='membership';"),
+    load(reportContainerId, "select payload->'payload' from capture.ads_response where payload->>'kind'='advertised-product-report';"),
+    load(reportContainerId, `select comparator_evidence from capture.seller_console_comparison where sample='${reportSample}';`),
+    load(reportContainerId, `select evidence from capture.seller_console_budget_reference where sample='${budgetSample}';`),
+    load(reportContainerId, `select payload->'payload' from capture.ads_response
+      where payload->>'kind'='console-campaign-crosswalk' and payload->>'sample'='${reportSample}';`),
+  ]);
+
+  stage = 'validating campaign, report and Console evidence';
+  const server = await createServer({
+    configFile: false, envDir: false, logLevel: 'silent',
+    server: { middlewareMode: true, watch: null, hmr: false },
+    resolve: { alias: { '@': process.cwd() } },
+    ssr: { resolve: { externalConditions: ['node', 'react-server'] } },
+  });
+  let snapshot;
+  try {
+    const { stageCapturedBudget, BudgetEvidenceError } = await server.ssrLoadModule('/lib/ads/budget-publisher.ts');
+    const input = {
+      account: { profileId, sellerAccountId, source: 'production' },
+      membership, capture, consoleEvidence, reconciliation, crosswalk,
+      selection: { campaignId, consoleCampaignId, reportId }, now: Date.now(),
+    };
+    try {
+      snapshot = stageCapturedBudget(input);
+      if (mode === '--check') {
+        const differentConsole = consoleCampaignId + '0';
+        const changedReport = capture.report.compressedBase64.replace(/^[A-Za-z0-9]/, char => char === 'A' ? 'B' : 'A');
+        const probes = [
+          { ...input, selection: { ...input.selection, consoleCampaignId: differentConsole },
+            consoleEvidence: { ...consoleEvidence, campaignReference: differentConsole } },
+          { ...input, capture: { ...capture, report: { ...capture.report, compressedBase64: changedReport } } },
+        ];
+        for (const probe of probes) {
+          let rejected = false;
+          try {
+            stageCapturedBudget(probe);
+          } catch (error) {
+            if (!(error instanceof BudgetEvidenceError)) throw error;
+            rejected = true;
+          }
+          if (!rejected) throw new Error('The changed capture was accepted.');
+        }
+      }
+    } catch (error) {
+      if (error instanceof BudgetEvidenceError) console.error(error.message);
+      throw error;
+    }
+  } finally {
+    await server.close();
+  }
+  if (mode === '--check') {
+    console.log('Verified one scoped campaign, and rejected changed Console scope and report bytes.');
+    return;
+  }
+
+  // Target only the explicitly disposable local CLI project. Never use a
+  // Supabase URL, project ref, DB connection string, or cloud credentials.
+  stage = 'verifying the isolated destination';
+  const localWorkdir = await realpath(required(workdir, /^\/(?:private\/)?tmp\/bande-ads-supabase\.[A-Za-z0-9]+$/));
+  const project = 'bande-ads-review-test';
+  const config = await readFile(join(localWorkdir, 'supabase', 'config.toml'), 'utf8');
+  if (!new RegExp(`^project_id = "${project}"$`, 'm').test(config)) throw new Error('Unexpected isolated project.');
+  const target = await inspect(`supabase_db_${project}`);
+  const labels = target.Config.Labels;
+  if (!target.State.Running || target.Config.Image !== IMAGE ||
+      labels['com.supabase.cli.project'] !== project || labels['com.docker.compose.project'] !== project ||
+      await realpath(labels['com.supabase.cli.workdir']) !== localWorkdir ||
+      target.HostConfig.NetworkMode !== `supabase_network_${project}`) {
+    throw new Error('Destination is not the isolated local project.');
+  }
+
+  stage = 'publishing and checking the stored snapshot';
+  const encoded = Buffer.from(JSON.stringify(snapshot)).toString('base64');
+  const result = await psql(target.Id, `begin;
+set local role service_role;
+create temporary table incoming on commit drop as
+  select * from jsonb_populate_record(null::public.ads_budget_review_snapshots,convert_from(decode('${encoded}','base64'),'utf8')::jsonb);
+insert into public.ads_budget_review_snapshots as previous
+  select * from incoming
+  on conflict (marketplace_id,profile_id,source) do update set
+    status=excluded.status, start_date=excluded.start_date, end_date=excluded.end_date, currency=excluded.currency,
+    attribution_basis=excluded.attribution_basis, window_closed_at=excluded.window_closed_at, mature_after=excluded.mature_after,
+    synced_at=excluded.synced_at, expires_at=excluded.expires_at, campaigns=excluded.campaigns
+  where excluded.synced_at > previous.synced_at and excluded.end_date >= previous.end_date;
+select case when exists (select 1 from incoming x join public.ads_budget_review_snapshots s
+  using (marketplace_id,profile_id,source) where to_jsonb(x)=to_jsonb(s))
+  then 'verified' else 'unchanged' end;
+commit;`);
+  if (result.trim() !== 'verified') throw new Error('A different equal or newer snapshot already exists.');
+  console.log('Published and verified one campaign in isolated Supabase.');
+}
+
+main().catch(() => {
+  console.error(`Budget publication stopped while ${stage}. Raw account evidence was not emitted.`);
+  process.exitCode = 1;
+});

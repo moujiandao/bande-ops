@@ -97,6 +97,12 @@ export async function readReportFile(rawUrl: unknown, fileSize: unknown) {
   }
   if (size !== fileSize) throw new Error('Ads report size did not match its metadata.');
   const compressed = Buffer.concat(chunks);
+  const rows = decodeProductReportFile(compressed);
+  return { compressedBase64: compressed.toString('base64'), rowCount: rows.length, rows };
+}
+
+export function decodeProductReportFile(compressed: Buffer): Record<string, unknown>[] {
+  if (!compressed.length || compressed.length > MAX_COMPRESSED) throw new Error('Unsupported Ads report size.');
   let rows: unknown;
   try {
     const decoded = gunzipSync(compressed, { maxOutputLength: MAX_DECOMPRESSED });
@@ -105,5 +111,5 @@ export async function readReportFile(rawUrl: unknown, fileSize: unknown) {
     throw new Error('Ads report was not a supported compressed JSON file.');
   }
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('Ads report had no product-day rows.');
-  return { compressedBase64: compressed.toString('base64'), rowCount: rows.length, rows: rows as unknown[] };
+  return rows as Record<string, unknown>[];
 }
