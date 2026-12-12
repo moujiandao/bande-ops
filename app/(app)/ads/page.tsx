@@ -1,9 +1,12 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { loadSessionUser } from '@/lib/auth/session';
 import type { AdsCampaignRow, AdsCampaignMetricsRow } from '@/lib/ads/types';
 import { DEFAULT_MARKETPLACE } from '@/lib/ads/types';
 import { breakEvenAcos, type SkuEconomics } from '@/lib/ads/economics';
+import { readCoverageSnapshot, reviewCoverage, type CoverageSnapshot } from '@/lib/ads/coverage-snapshot';
+import { getDataSourceMode } from '@/lib/env/mode';
 import { syncAdsAction } from './actions';
 import { updateAcosTargetAction } from '@/lib/ads/rules-actions';
 import { AdsTable, type AdsTableRow } from './ads-table';
@@ -48,12 +51,35 @@ const metricKey = (marketplaceId: string, campaignId: string): string =>
 type ProductSnapshot = { sku: string; title: string; excluded: boolean; reason: string; economics?: SkuEconomics | null };
 
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2 });
+const coverageLabels = { automatic: 'Automatic only', manual: 'Manual only', both: 'Auto and manual', neither: 'Neither', unknown: 'Unknown' };
+const coverageMessages = {
+  missing: 'Product coverage is unavailable until Ads membership is synced.',
+  unavailable: 'Product coverage could not be loaded.',
+  incomplete: 'The latest Ads membership sync is incomplete. Coverage gaps are unavailable.',
+  stale: 'The Ads membership snapshot is stale. Coverage gaps are unavailable.',
+};
 
 type AdsRuleRow = {
   marketplace_id: string;
   acos_target: number;
   updated_at: string;
 };
+
+async function loadMembershipCoverage(): Promise<CoverageSnapshot> {
+  const profileId = process.env.ADS_PROFILE_ID?.trim();
+  if (!profileId) return { state: 'missing' };
+  try {
+    // Stored snapshots can include old profiles. Only the configured profile
+    // and source may be served, so direct authenticated table access is denied.
+    const result = await createAdminClient().from('ads_membership_snapshots')
+      .select('status, synced_at, expires_at, memberships')
+      .eq('marketplace_id', DEFAULT_MARKETPLACE.id).eq('profile_id', profileId)
+      .eq('source', getDataSourceMode().ads).maybeSingle();
+    return result.error ? { state: 'unavailable' } : readCoverageSnapshot(result.data, Date.now());
+  } catch {
+    return { state: 'unavailable' };
+  }
+}
 
 export default async function AdsPage() {
   const supabase = await createClient();
@@ -63,7 +89,7 @@ export default async function AdsPage() {
   const sessionUser = await loadSessionUser(supabase);
   const isOwner = sessionUser?.role === 'owner';
 
-  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes] = await Promise.all([
+  const [campaignsRes, metricsRes, ruleRes, productsRes, draftsRes, membership] = await Promise.all([
     supabase
       .from('ads_campaigns')
       .select(
@@ -82,6 +108,7 @@ export default async function AdsPage() {
       .maybeSingle(),
     supabase.rpc('ads_product_review_snapshot', { p_marketplace_id: DEFAULT_MARKETPLACE.id }),
     supabase.from('ads_campaign_drafts').select('id, sku, targeting, campaign_name, updated_at').eq('marketplace_id', DEFAULT_MARKETPLACE.id).order('updated_at', { ascending: false }),
+    sessionUser ? loadMembershipCoverage() : Promise.resolve<CoverageSnapshot>({ state: 'unavailable' }),
   ]);
 
   const products = Array.isArray(productsRes.data) ? productsRes.data as ProductSnapshot[] : [];
@@ -170,22 +197,31 @@ export default async function AdsPage() {
 
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><div className="flex gap-4"><Link className="text-sm underline" href="/ads/preferences">Ads preferences</Link><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div></div>
-        <p className="text-sm text-muted">Product coverage and product-level performance are unavailable until Ads membership and reporting data are synced.</p>
+        <p className="text-sm text-muted">{membership.state === 'current'
+          ? <>Enabled campaign coverage as of <time dateTime={membership.syncedAt}>{formatTimestamp(membership.syncedAt)}</time>.</>
+          : coverageMessages[membership.state]}</p>
+        <p className="text-sm text-muted">Product performance is unavailable until Ads reporting data is synced.</p>
         <p className="text-sm text-muted">Account target ACOS: {productTarget}. Break-even ACOS uses the saved costs and selling price for each SKU.</p>
         {productError ? <p role="alert" className="text-sm">Could not load products.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Product</th><th>Coverage</th><th>Performance</th><th>Eligibility</th><th>Economics</th><th>Draft</th></tr></thead><tbody>
           {products.map((product) => {
             const breakEven = product.economics ? breakEvenAcos(product.economics) : null;
+            const { coverage, missing } = reviewCoverage(product.sku, product.excluded, membership);
+            const draftUrl = `/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`;
             return (
               <tr key={product.sku} className="border-t border-border">
                 <td className="py-3"><div>{product.title}</div><div className="text-xs text-muted">{product.sku}</div></td>
-                <td>Unknown</td>
+                <td>{coverageLabels[coverage]}</td>
                 <td>Unknown</td>
                 <td><SkuForm sku={product.sku} excluded={product.excluded} reason={product.reason} /></td>
                 <td>
                   <div className="tabular-nums">Break-even ACOS: {breakEven === null ? 'Unknown' : percent.format(breakEven)}</div>
                   <Link className="text-xs underline" href={`/ads/economics/${encodeURIComponent(product.sku)}`}>Edit economics</Link>
                 </td>
-                <td><Link className="underline" href={`/ads/drafts/new?sku=${encodeURIComponent(product.sku)}`}>Create draft</Link></td>
+                <td>{missing.length ? <div className="flex flex-col gap-1">
+                  {missing.map(targeting => (
+                    <Link key={targeting} className="underline" href={`${draftUrl}&targeting=${targeting}`}>Draft {targeting}</Link>
+                  ))}
+                </div> : <Link className="underline" href={draftUrl}>Create draft</Link>}</td>
               </tr>
             );
           })}
