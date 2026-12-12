@@ -12,7 +12,7 @@ export type SearchTermCandidate = {
 
 export type SearchTermObservations =
   | { state: 'unavailable' | 'missing' | 'stale' }
-  | { state: 'ready'; candidates: SearchTermCandidate[] };
+  | { state: 'ready'; candidates: SearchTermCandidate[]; truncated?: true };
 
 const SEARCH_TERM_LOOKBACK = 65 * 86_400_000;
 const MAX_CANDIDATES = 50;
@@ -78,6 +78,6 @@ export function readSearchTermObservations(
       if (candidates.length < MAX_CANDIDATES) candidates.push({ target, adGroupId: groupId, startDate, endDate, capturedRows: observations.length, totalRows });
     }
   }
-  if (candidates.length) return { state: 'ready', candidates };
+  if (candidates.length) return { state: 'ready', candidates, ...(seen.size > candidates.length && { truncated: true }) };
   return { state: hasRecentCapture ? 'unavailable' : 'stale' };
 }

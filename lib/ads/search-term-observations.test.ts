@@ -46,4 +46,15 @@ describe('search-term observations', () => {
     expect(isSearchTermTotal('Total: 15', 'substitutes', 15)).toBe(false);
     expect(isSearchTermTotal('Total: 14', '', 15)).toBe(false);
   });
+
+  it('indicates when the display limit hides otherwise matching observations', () => {
+    const terms = Array.from({ length: 51 }, (_, index) => ({ term: `observed term ${index + 1}` }));
+    const result = readSearchTermObservations([{ ...stored, captured_rows: 51, total_rows: 51, terms }], groups, now);
+    expect(result.state).toBe('ready');
+    if (result.state === 'ready') {
+      expect(result.candidates).toHaveLength(50);
+      expect(result.truncated).toBe(true);
+      expect(result.candidates[0].capturedRows).toBe(51);
+    }
+  });
 });

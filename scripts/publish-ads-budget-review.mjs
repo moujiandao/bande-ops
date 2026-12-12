@@ -105,6 +105,28 @@ async function main() {
         const { stageObservedSearchTerms } = await server.ssrLoadModule('/lib/ads/search-term-capture.ts');
         const searchInput = { ...input, archive: searchArchive };
         snapshot = stageObservedSearchTerms(searchInput);
+        if (searchArchive.capture.totals !== undefined) {
+          const { reconcileCompleteSearchTerms } = await server.ssrLoadModule('/lib/ads/search-term-reconciliation.ts');
+          const [dateCheck, report] = await Promise.all([
+            load(reportContainerId, "select payload->'payload' from capture.ads_response where payload->>'kind'='console-search-term-date-check';"),
+            load(reportContainerId, "select payload->'payload' from capture.ads_response where payload->>'kind'='advertised-product-report';"),
+          ]);
+          const full = { archive: searchArchive, dateCheck, snapshot, capture: report, receipt: crosswalk, now: input.now };
+          reconcileCompleteSearchTerms(full);
+          if (checkOnly) {
+            const corrupt = structuredClone(searchArchive);
+            corrupt.capture.rows[0].spend = '$1000000.00';
+            assert.throws(() => reconcileCompleteSearchTerms({ ...full, archive: corrupt }), /do not reconcile/);
+            assert.throws(() => reconcileCompleteSearchTerms({
+              ...full, snapshot: { ...snapshot, captured_rows: snapshot.captured_rows - 1 },
+            }), /complete, scope-matched/);
+            for (const generatedAt of ['2026-12-12T12:00:00', new Date(input.now + 86_400_000).toISOString()]) {
+              const invalidReport = structuredClone(report);
+              invalidReport.report.metadata.generatedAt = generatedAt;
+              assert.throws(() => reconcileCompleteSearchTerms({ ...full, capture: invalidReport }), /mature, scope-matched/);
+            }
+          }
+        }
         if (checkOnly) {
           const { isSearchTermTotal } = await server.ssrLoadModule('/lib/ads/search-term-observations.ts');
           const pinnedRows = searchArchive.capture.rows.filter(row =>
