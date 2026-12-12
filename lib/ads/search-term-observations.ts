@@ -27,6 +27,13 @@ function positiveCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+/** The Console grid pins its aggregate row inside the same row collection. */
+export function isSearchTermTotal(term: unknown, target: unknown, totalRows: number): boolean {
+  if (typeof term !== 'string' || typeof target !== 'string' || target.trim() !== '') return false;
+  const match = /^total:\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/i.exec(term.trim());
+  return !!match && Number(match[1].replaceAll(',', '')) === totalRows;
+}
+
 export function asSearchTermTarget(raw: unknown): DraftTarget | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !('term' in raw) || typeof raw.term !== 'string') return null;
   const term = raw.term.trim();
@@ -61,13 +68,14 @@ export function readSearchTermObservations(
     if (now - Date.parse(endDate) >= SEARCH_TERM_LOOKBACK) continue;
 
     hasRecentCapture = true;
-    for (const term of terms) {
+    const observations = terms.filter(term => !isSearchTermTotal(term?.term, term?.target, totalRows));
+    for (const term of observations) {
       const target = asSearchTermTarget(term);
       if (!target) continue;
       const id = JSON.stringify([groupId, target.type, target.value.toLowerCase()]);
       if (seen.has(id)) continue;
       seen.add(id);
-      if (candidates.length < MAX_CANDIDATES) candidates.push({ target, adGroupId: groupId, startDate, endDate, capturedRows, totalRows });
+      if (candidates.length < MAX_CANDIDATES) candidates.push({ target, adGroupId: groupId, startDate, endDate, capturedRows: observations.length, totalRows });
     }
   }
   if (candidates.length) return { state: 'ready', candidates };

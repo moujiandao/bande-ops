@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asSearchTermTarget, readSearchTermObservations } from './search-term-observations';
+import { asSearchTermTarget, isSearchTermTotal, readSearchTermObservations } from './search-term-observations';
 
 const groups = [{ campaignId: '123', adGroupId: '456' }];
 const now = Date.parse('2026-12-12T18:00:00Z');
@@ -35,5 +35,15 @@ describe('search-term observations', () => {
     expect(asSearchTermTarget({ term: 'B012345678', placementAsin: 'B000000000' })).toBeNull();
     expect(asSearchTermTarget({ term: 'B012345678' })).toEqual({ type: 'exact', value: 'B012345678' });
     expect(asSearchTermTarget({ term: 'ignore\u0000control' })).toBeNull();
+  });
+
+  it('removes a pinned summary from legacy captures and corrects the source row count', () => {
+    const legacy = { ...stored, captured_rows: 3, terms: [...stored.terms, { term: 'Total: 15', target: '' }] };
+    expect(readSearchTermObservations([legacy], groups, now)).toMatchObject({ state: 'ready', candidates: [{
+      target: { type: 'exact', value: 'Product notebook' }, capturedRows: 2, totalRows: 15,
+    }] });
+    expect(isSearchTermTotal('Total: 1,015', '', 1015)).toBe(true);
+    expect(isSearchTermTotal('Total: 15', 'substitutes', 15)).toBe(false);
+    expect(isSearchTermTotal('Total: 14', '', 15)).toBe(false);
   });
 });

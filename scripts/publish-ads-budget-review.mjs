@@ -106,6 +106,11 @@ async function main() {
         const searchInput = { ...input, archive: searchArchive };
         snapshot = stageObservedSearchTerms(searchInput);
         if (checkOnly) {
+          const { isSearchTermTotal } = await server.ssrLoadModule('/lib/ads/search-term-observations.ts');
+          const pinnedRows = searchArchive.capture.rows.filter(row =>
+            isSearchTermTotal(row.customerSearchTerm, row.target, searchArchive.capture.totalRows));
+          assert.equal(snapshot.captured_rows, searchArchive.capture.rows.length - pinnedRows.length);
+          assert.equal(snapshot.terms.some(row => isSearchTermTotal(row.term, row.target, snapshot.total_rows)), false);
           const wrongGroup = { ...crosswalk, consoleAdGroupId: crosswalk.consoleAdGroupId + '0' };
           assert.throws(() => stageObservedSearchTerms({ ...searchInput, crosswalk: wrongGroup }), /reviewed ad group/);
           assert.equal(snapshot.terms.some(term =>

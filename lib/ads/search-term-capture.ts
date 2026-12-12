@@ -2,6 +2,7 @@ import 'server-only';
 import type { AdsApiClient, CaptureAccount } from './client';
 import { DEFAULT_MARKETPLACE } from './types';
 import { linkCapturedMembership } from './v3-membership';
+import { isSearchTermTotal } from './search-term-observations';
 
 type ReviewedCampaignScope = {
   profileId: string;
@@ -29,7 +30,7 @@ function readPlacementAsin(productUrl: unknown, term: string): string {
   return asin;
 }
 
-/** Retain observed terms and source counts only. Console spend did not reconcile. */
+/** Retain observed terms and source counts at ad-group scope. */
 export function stageObservedSearchTerms({ archive, crosswalk, reconciliation, membership, account, selection, now }: {
   archive: { observedAt: string; capture: { scope: string; date: string; rows: unknown[]; totalRows: number } };
   crosswalk: ReviewedCampaignScope;
@@ -70,21 +71,25 @@ export function stageObservedSearchTerms({ archive, crosswalk, reconciliation, m
       !Number.isFinite(observed) || observed > now || observed < end ||
       capture.date !== `${shortDay.format(start)} - ${shortDay.format(end)}, ${year}` ||
       !Number.isSafeInteger(capture.totalRows) || !Array.isArray(capture.rows) ||
-      !capture.rows.length || capture.rows.length > capture.totalRows || capture.rows.length > 500) {
+      !capture.rows.length || capture.rows.length > 501) {
     throw new Error('Search-term capture does not match the reviewed ad group and dates.');
   }
 
-  const terms = capture.rows.map(raw => {
+  const terms = capture.rows.flatMap(raw => {
     if (!raw || typeof raw !== 'object' || !('customerSearchTerm' in raw) || !('target' in raw) ||
         typeof raw.customerSearchTerm !== 'string' || !raw.customerSearchTerm.trim() ||
         raw.customerSearchTerm.length > 500 || typeof raw.target !== 'string' || raw.target.length > 500) {
       throw new Error('Search-term capture contains an invalid source row.');
     }
-    return {
+    if (isSearchTermTotal(raw.customerSearchTerm, raw.target, capture.totalRows)) return [];
+    return [{
       term: raw.customerSearchTerm, target: raw.target,
       ...('productUrl' in raw && { placementAsin: readPlacementAsin(raw.productUrl, raw.customerSearchTerm) }),
-    };
+    }];
   });
+  if (!terms.length || terms.length > 500 || terms.length > capture.totalRows) {
+    throw new Error('Search-term capture has an invalid observation count.');
+  }
   return {
     marketplace_id: crosswalk.marketplaceId, profile_id: crosswalk.profileId,
     campaign_id: crosswalk.apiCampaignId, ad_group_id: crosswalk.apiAdGroupId,

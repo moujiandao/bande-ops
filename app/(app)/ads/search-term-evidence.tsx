@@ -36,7 +36,7 @@ export function SearchTermEvidence({ sku, add, canAdd }: {
     </button>
     {result && result.state !== 'ready' && <p role="status" className="text-xs text-muted">{messages[result.state]}</p>}
     {result?.state === 'ready' && <>
-      <p role="status" className="text-xs text-muted">Ads Console observations from ad groups that may advertise other products. Use these terms for exploration. Performance figures are unverified.</p>
+      <p role="status" className="text-xs text-muted">Ads Console observations from ad groups that may advertise other products. Use these terms for exploration. Per-term performance is unavailable.</p>
       <ul className="max-h-72 space-y-2 overflow-y-auto rounded-md border border-border p-2">
         {result.candidates.map(candidate => <li key={JSON.stringify([candidate.adGroupId, candidate.target.type, candidate.target.value])}>
           <p>{candidate.target.value} · {candidate.target.type === 'asin' ? 'Product ASIN' : 'Exact keyword'}</p>
