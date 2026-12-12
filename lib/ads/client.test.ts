@@ -48,6 +48,39 @@ afterEach(() => {
 describe('AdsApiClient', () => {
   const expected = { profileId: '123456789', sellerAccountId: 'test-account', source: 'sandbox' } as const;
 
+  it('rejects invalid or out-of-scope target queries before any request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const group = { adGroupId: '456', campaignId: '789' };
+    const production = { ...expected, source: 'production' as const };
+    const client = new AdsApiClient();
+    for (const groups of [[], [group, group], [{ ...group, campaignId: 'all' }]]) {
+      await expect(client.readTargetEvidencePages(production, groups)).rejects.toThrow('bounded set');
+    }
+    await expect(client.readTargetEvidencePages(expected, [group])).rejects.toThrow('production ad groups');
+    await expect(client.readTargetEvidencePages(production, [group])).rejects.toThrow('expected environment');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stops target evidence on a production Profiles failure before listing targets', async () => {
+    const config = vi.mocked(getAdsConfig);
+    const original = config();
+    config.mockClear();
+    config.mockReturnValue({ ...original, useSandbox: false });
+    try {
+      const fetchMock = routed([new Response(null, { status: 403 })]);
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(new AdsApiClient().readTargetEvidencePages(
+        { ...expected, source: 'production' }, [{ adGroupId: '456', campaignId: '789' }],
+      )).rejects.toThrow(/403/);
+      expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+        '/auth/o2/token', '/v2/profiles/123456789',
+      ]);
+    } finally {
+      config.mockReturnValue(original);
+    }
+  });
+
   it('rejects malformed report IDs or dates before making any request', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

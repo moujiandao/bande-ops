@@ -5,6 +5,7 @@ import type { DraftDefaults } from '@/lib/ads/draft-defaults';
 import type { CampaignDraft, DraftTarget, Targeting } from '@/lib/ads/drafts';
 import { draftName } from '@/lib/ads/naming';
 import { checkCampaignName, saveDraft, type CampaignNameCheck } from '../actions';
+import { TargetEvidence } from './target-evidence';
 
 export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTemplate, groupTemplate, defaults = null }: {
   draft: CampaignDraft | null; id: string; initialSku: string; initialTargeting: Targeting; campaignTemplate: string | null; groupTemplate: string | null; defaults?: DraftDefaults | null;
@@ -95,6 +96,7 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
         <button type="button" className="underline text-sm" onClick={() => setTargetRows(rows => rows.filter((_, i) => i !== index))}>Remove target {index + 1}</button>
       </div>)}
       <button type="button" disabled={targetRows.length >= 50} className="self-start underline text-sm disabled:opacity-50" onClick={() => setTargetRows(rows => [...rows, { type: 'exact', value: '' }])}>Add target</button>
+      <TargetEvidence key={sku} sku={sku} />
     </fieldset>
     <label className={label}>Keyword or product target notes<textarea className={input} name="target_notes" maxLength={5000} rows={3} value={targets} onChange={(event) => setTargets(event.target.value)} /></label>
     <label className={label}>Daily budget ($)<input className={input} name="daily_budget" type="number" min="0.01" max="1000000" step="0.01" value={budget} onChange={(event) => setBudget(event.target.value)} /></label>

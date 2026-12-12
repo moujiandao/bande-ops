@@ -88,8 +88,8 @@ commit;`);
 async function main() {
   if (!process.execArgv.includes('--conditions=react-server')) throw new Error('Run with --conditions=react-server.');
   const [mode, ...extra] = process.argv.slice(2);
-  if (extra.length || !['--check-isolation', '--capture', '--capture-report'].includes(mode)) {
-    throw new Error('Choose --check-isolation, --capture or --capture-report.');
+  if (extra.length || !['--check-isolation', '--capture', '--capture-report', '--capture-targets'].includes(mode)) {
+    throw new Error('Choose --check-isolation, --capture, --capture-report or --capture-targets.');
   }
   let server;
   let sink;
@@ -102,6 +102,8 @@ async function main() {
       startDate: process.env.ADS_CAPTURE_REPORT_START?.trim(),
       endDate: process.env.ADS_CAPTURE_REPORT_END?.trim(),
     } : null;
+    const groups = mode === '--capture-targets' ? JSON.parse(process.env.ADS_CAPTURE_TARGET_GROUPS ?? 'null') : null;
+    if (mode === '--capture-targets' && !Array.isArray(groups)) throw new Error('Set the authorized ad groups.');
     const profileId = process.env.ADS_CAPTURE_EXPECTED_PROFILE_ID?.trim();
     const sellerAccountId = process.env.ADS_CAPTURE_EXPECTED_SELLER_ID?.trim();
     if (live) {
@@ -137,10 +139,12 @@ async function main() {
       return;
     }
     const account = { profileId, sellerAccountId, source: 'production' };
-    stage = report ? 'reading and storing the existing scoped Ads report' : 'reading and storing the scoped Ads membership pages';
+    stage = groups ? 'reading and storing scoped Ads targets' : report
+      ? 'reading and storing the existing scoped Ads report' : 'reading and storing the scoped Ads membership pages';
     const client = new AdsApiClient();
-    const payload = report ? await client.readExistingProductReport(account, report) : await client.readMembershipPages(account);
-    await sink.store({ kind: report ? 'advertised-product-report' : 'membership', payload });
+    const payload = groups ? await client.readTargetEvidencePages(account, groups) : report
+      ? await client.readExistingProductReport(account, report) : await client.readMembershipPages(account);
+    await sink.store({ kind: groups ? 'draft-targets' : report ? 'advertised-product-report' : 'membership', payload });
     retain = true;
     console.log(`Stored one Ads capture in isolated container ${sink.id}.`);
   } catch {

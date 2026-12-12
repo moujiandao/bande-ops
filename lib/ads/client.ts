@@ -89,6 +89,17 @@ const MEMBERSHIP_LISTS = {
 type MembershipEntity = keyof typeof MEMBERSHIP_LISTS;
 const MEMBERSHIP_STATES = ['ENABLED', 'PAUSED', 'ARCHIVED'] as const;
 
+const TARGET_LISTS = [
+  { path: '/sp/keywords/list', mediaType: 'application/vnd.spKeyword.v3+json', collection: 'keywords', id: 'keywordId', campaignLevel: false },
+  { path: '/sp/targets/list', mediaType: 'application/vnd.spTargetingClause.v3+json', collection: 'targetingClauses', id: 'targetId', campaignLevel: false },
+  { path: '/sp/negativeKeywords/list', mediaType: 'application/vnd.spNegativeKeyword.v3+json', collection: 'negativeKeywords', id: 'keywordId', campaignLevel: false },
+  { path: '/sp/negativeTargets/list', mediaType: 'application/vnd.spNegativeTargetingClause.v3+json', collection: 'negativeTargetingClauses', id: 'targetId', campaignLevel: false },
+  { path: '/sp/campaignNegativeKeywords/list', mediaType: 'application/vnd.spCampaignNegativeKeyword.v3+json', collection: 'campaignNegativeKeywords', id: 'keywordId', campaignLevel: true },
+  { path: '/sp/campaignNegativeTargets/list', mediaType: 'application/vnd.spCampaignNegativeTargetingClause.v3+json', collection: 'campaignNegativeTargetingClauses', id: 'targetId', campaignLevel: true },
+] as const;
+export type TargetEvidenceCollection = (typeof TARGET_LISTS)[number]['collection'];
+export type TargetEvidenceGroup = { campaignId: string; adGroupId: string };
+
 export interface CaptureAccount {
   profileId: string;
   sellerAccountId: string;
@@ -438,8 +449,39 @@ export class AdsApiClient implements AdsClient {
     return { ...scope, report: await captureExistingProductReport(metadata, { ...report, profileId: scope.profileId, marketplaceId: scope.marketplaceId }) };
   }
 
-  private async readMembershipList(entity: MembershipEntity, signal: AbortSignal): Promise<unknown[]> {
-    const { path, mediaType, id } = MEMBERSHIP_LISTS[entity];
+  async readTargetEvidencePages(expected: CaptureAccount, groups: readonly TargetEvidenceGroup[]) {
+    if (expected.source !== 'production' || groups.length === 0 || groups.length > 100 ||
+        groups.some(group => !/^[1-9]\d*$/.test(group.campaignId) || !/^[1-9]\d*$/.test(group.adGroupId)) ||
+        new Set(groups.map(group => group.adGroupId)).size !== groups.length) {
+      throw new Error('Ads target evidence requires a bounded set of distinct production ad groups.');
+    }
+    const signal = AbortSignal.timeout(90_000);
+    const scope = await this.verifyCaptureAccount(expected, signal);
+    const campaigns = new Set(groups.map(group => group.campaignId));
+    const adGroups = new Map(groups.map(group => [group.adGroupId, group.campaignId]));
+    const lists: Partial<Record<TargetEvidenceCollection, unknown[]>> = {};
+    for (const definition of TARGET_LISTS) {
+      lists[definition.collection] = await this.readAdEntityPages(definition, {
+        campaignIdFilter: { include: [...campaigns] },
+        ...(!definition.campaignLevel && { adGroupIdFilter: { include: [...adGroups.keys()] } }),
+        stateFilter: { include: ['ENABLED', 'PAUSED'] },
+      }, signal, 'target evidence', row =>
+        typeof row.campaignId === 'string' && campaigns.has(row.campaignId) &&
+        (definition.campaignLevel || (typeof row.adGroupId === 'string' && adGroups.get(row.adGroupId) === row.campaignId)));
+    }
+    return { ...scope, observedAt: new Date().toISOString(), groups, lists };
+  }
+
+  private readMembershipList(entity: MembershipEntity, signal: AbortSignal): Promise<unknown[]> {
+    return this.readAdEntityPages({ ...MEMBERSHIP_LISTS[entity], collection: entity },
+      { stateFilter: { include: MEMBERSHIP_STATES } }, signal, 'membership');
+  }
+
+  private async readAdEntityPages(
+    { path, mediaType, id, collection: entity }: { path: string; mediaType: string; id: string; collection: string },
+    filters: Record<string, unknown>, signal: AbortSignal, label: string,
+    inScope?: (row: Record<string, unknown>) => boolean,
+  ): Promise<unknown[]> {
     const pages: unknown[] = [];
     const ids = new Set<string>();
     const tokens = new Set<string>();
@@ -453,36 +495,37 @@ export class AdsApiClient implements AdsClient {
         captureSignal: signal,
         body: {
           maxResults: LIST_PAGE_SIZE,
-          stateFilter: { include: MEMBERSHIP_STATES },
+          ...filters,
           ...(nextToken ? { nextToken } : {}),
         },
       });
       const rows = page?.[entity];
-      if (!page || !Array.isArray(rows)) throw new Error(`Ads membership response is missing its ${entity} list.`);
+      if (!page || !Array.isArray(rows)) throw new Error(`Ads ${label} response is missing its ${entity} list.`);
       for (const row of rows) {
         const identifier: unknown = row?.[id];
         if (typeof identifier !== 'string' || !identifier.trim() || ids.has(identifier)) {
-          throw new Error(`Ads membership response has an invalid or repeated ${entity} identifier.`);
+          throw new Error(`Ads ${label} response has an invalid or repeated ${entity} identifier.`);
         }
+        if (inScope && !inScope(row)) throw new Error(`Ads ${label} returned an out-of-scope ${entity} record.`);
         ids.add(identifier);
       }
       if (page.totalResults !== undefined) {
         const count = page.totalResults;
         if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 ||
             (total !== undefined && count !== total)) {
-          throw new Error(`Ads membership total is invalid or changed for ${entity}.`);
+          throw new Error(`Ads ${label} total is invalid or changed for ${entity}.`);
         }
         total = count;
       }
       const token = page.nextToken;
       if (token !== undefined && (typeof token !== 'string' || !token.trim() || tokens.has(token) || rows.length === 0)) {
-        throw new Error(`Ads membership pagination did not advance for ${entity}.`);
+        throw new Error(`Ads ${label} pagination did not advance for ${entity}.`);
       }
       nextToken = token;
       if (nextToken) tokens.add(nextToken);
       pages.push(page);
     } while (nextToken);
-    if (total !== undefined && ids.size !== total) throw new Error(`Ads membership count does not match the reported total for ${entity}.`);
+    if (total !== undefined && ids.size !== total) throw new Error(`Ads ${label} count does not match the reported total for ${entity}.`);
     return pages;
   }
 

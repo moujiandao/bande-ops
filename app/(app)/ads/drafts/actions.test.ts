@@ -1,17 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ requireUser: vi.fn(), createClient: vi.fn(), redirect: vi.fn(), revalidatePath: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireUser: vi.fn(), createClient: vi.fn(), createAdminClient: vi.fn(), configuredMembershipAccount: vi.fn(), redirect: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/guard', () => ({ requireUser: mocks.requireUser }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mocks.createAdminClient }));
+vi.mock('@/lib/ads/membership-sync', () => ({ configuredMembershipAccount: mocks.configuredMembershipAccount }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
-import { checkCampaignName, saveDraft } from './actions';
+import { checkCampaignName, readDraftTargetEvidence, saveDraft } from './actions';
 
 function form(version: string): FormData {
   const result = new FormData();
   for (const [key, value] of Object.entries({ id: '7028d254-f4a2-4e62-af4a-79eff809128e', version, sku: 'SKU', targeting: 'manual', campaign_name: 'Campaign', ad_group_name: 'Group', daily_budget: '', default_bid: '', notes: '' })) result.set(key, value);
   return result;
 }
+
+describe('readDraftTargetEvidence', () => {
+  beforeEach(() => { vi.resetAllMocks(); mocks.requireUser.mockResolvedValue({ role: 'staff' }); });
+
+  it('requires authentication before reading the service-only snapshot', async () => {
+    mocks.requireUser.mockRejectedValue(new Error('unauthenticated'));
+    await expect(readDraftTargetEvidence('SKU')).rejects.toThrow('unauthenticated');
+    expect(mocks.configuredMembershipAccount).not.toHaveBeenCalled();
+    expect(mocks.createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it('does not read evidence without a configured isolated Ads scope', async () => {
+    mocks.configuredMembershipAccount.mockReturnValue(null);
+    await expect(readDraftTargetEvidence('SKU')).resolves.toEqual({ state: 'unavailable' });
+    expect(mocks.createAdminClient).not.toHaveBeenCalled();
+  });
+});
 
 describe('checkCampaignName', () => {
   const id = '7028d254-f4a2-4e62-af4a-79eff809128e';
