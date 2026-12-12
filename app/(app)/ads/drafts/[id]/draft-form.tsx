@@ -68,7 +68,8 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
     setSku(next);
   }
   function withSearchTermNote(candidate: SearchTermCandidate) {
-    const source = `Ads Console search term “${candidate.target.value}”, ad group ${candidate.adGroupId}, ${candidate.startDate} to ${candidate.endDate}.`;
+    const kind = candidate.target.type === 'asin' ? 'product placement' : 'search term';
+    const source = `Ads Console ${kind} “${candidate.target.value}”, ad group ${candidate.adGroupId}, ${candidate.startDate} to ${candidate.endDate}.`;
     return notes.split('\n').includes(source) ? notes : [notes, source].filter(Boolean).join('\n');
   }
 

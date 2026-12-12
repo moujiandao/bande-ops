@@ -29,8 +29,10 @@ describe('search-term observations', () => {
     expect(readSearchTermObservations([stored], groups, Date.parse('2027-03-03T00:00:00Z'))).toEqual({ state: 'stale' });
   });
 
-  it('requires a product placement marker to propose a product ASIN', () => {
-    expect(asSearchTermTarget({ term: 'b012345678', target: 'substitutes' })).toEqual({ type: 'asin', value: 'B012345678' });
+  it('requires the corroborated placement identifier to propose a product ASIN', () => {
+    expect(asSearchTermTarget({ term: 'b012345678', placementAsin: 'B012345678' })).toEqual({ type: 'asin', value: 'B012345678' });
+    expect(asSearchTermTarget({ term: '0123456789', placementAsin: '0123456789' })).toEqual({ type: 'asin', value: '0123456789' });
+    expect(asSearchTermTarget({ term: 'B012345678', placementAsin: 'B000000000' })).toBeNull();
     expect(asSearchTermTarget({ term: 'B012345678' })).toEqual({ type: 'exact', value: 'B012345678' });
     expect(asSearchTermTarget({ term: 'ignore\u0000control' })).toBeNull();
   });

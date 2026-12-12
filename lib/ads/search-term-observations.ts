@@ -31,9 +31,11 @@ export function asSearchTermTarget(raw: unknown): DraftTarget | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !('term' in raw) || typeof raw.term !== 'string') return null;
   const term = raw.term.trim();
   if (!term || term.length > 200 || /[\p{Cc}\p{Cf}]/u.test(term)) return null;
-  const placement = 'target' in raw && typeof raw.target === 'string' ? raw.target.trim().toLowerCase() : '';
-  const productPlacement = placement === 'substitutes' || placement === 'complements';
-  if (productPlacement && /^B0[A-Z0-9]{8}$/i.test(term)) return { type: 'asin', value: term.toUpperCase() };
+  if ('placementAsin' in raw) {
+    const asin = typeof raw.placementAsin === 'string' ? raw.placementAsin.toUpperCase() : '';
+    if (!/^[A-Z0-9]{10}$/.test(asin) || term.toUpperCase() !== asin) return null;
+    return { type: 'asin', value: asin };
+  }
   return { type: 'exact', value: term };
 }
 

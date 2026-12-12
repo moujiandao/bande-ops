@@ -16,6 +16,19 @@ type ReviewedCampaignScope = {
 
 const shortDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 
+function readPlacementAsin(productUrl: unknown, term: string): string {
+  if (typeof productUrl !== 'string' || !URL.canParse(productUrl)) {
+    throw new Error('Search-term placement has an invalid product URL.');
+  }
+  const url = new URL(productUrl);
+  const asin = url.pathname.match(/^\/(?:dp|gp\/product)\/([A-Z0-9]{10})\/?$/i)?.[1]?.toUpperCase();
+  if (url.origin !== 'https://www.amazon.com' || url.username || url.password || url.search || url.hash ||
+      !asin || term.trim().toUpperCase() !== asin) {
+    throw new Error('Search-term placement does not match its Amazon product link.');
+  }
+  return asin;
+}
+
 /** Retain observed terms and source counts only. Console spend did not reconcile. */
 export function stageObservedSearchTerms({ archive, crosswalk, reconciliation, membership, account, selection, now }: {
   archive: { observedAt: string; capture: { scope: string; date: string; rows: unknown[]; totalRows: number } };
@@ -67,7 +80,10 @@ export function stageObservedSearchTerms({ archive, crosswalk, reconciliation, m
         raw.customerSearchTerm.length > 500 || typeof raw.target !== 'string' || raw.target.length > 500) {
       throw new Error('Search-term capture contains an invalid source row.');
     }
-    return { term: raw.customerSearchTerm, target: raw.target };
+    return {
+      term: raw.customerSearchTerm, target: raw.target,
+      ...('productUrl' in raw && { placementAsin: readPlacementAsin(raw.productUrl, raw.customerSearchTerm) }),
+    };
   });
   return {
     marketplace_id: crosswalk.marketplaceId, profile_id: crosswalk.profileId,

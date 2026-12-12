@@ -108,7 +108,22 @@ async function main() {
         if (checkOnly) {
           const wrongGroup = { ...crosswalk, consoleAdGroupId: crosswalk.consoleAdGroupId + '0' };
           assert.throws(() => stageObservedSearchTerms({ ...searchInput, crosswalk: wrongGroup }), /reviewed ad group/);
-          assert.equal(snapshot.terms.some(term => Object.keys(term).some(key => key !== 'term' && key !== 'target')), false);
+          assert.equal(snapshot.terms.some(term =>
+            Object.keys(term).some(key => !['placementAsin', 'term', 'target'].includes(key))), false);
+          const placementIndex = searchArchive.capture.rows.findIndex(row => row.productUrl);
+          if (placementIndex >= 0) {
+            const unbound = structuredClone(searchArchive);
+            const placement = unbound.capture.rows[placementIndex];
+            const wrongAsin = placement.customerSearchTerm === 'B000000000' ? 'B000000001' : 'B000000000';
+            for (const path of [
+              `https://www.amazon.com/dp/${wrongAsin}`,
+              `https://www.amazon.com/unrelated/dp/${placement.customerSearchTerm}`,
+              `https://example.com/dp/${placement.customerSearchTerm}`,
+            ]) {
+              placement.productUrl = path;
+              assert.throws(() => stageObservedSearchTerms({ ...searchInput, archive: unbound }), /does not match its Amazon product link/);
+            }
+          }
         }
       } else {
         snapshot = stageCapturedBudget(input);
