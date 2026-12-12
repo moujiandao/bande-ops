@@ -10,12 +10,12 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Run on every request path except those for static assets:
+     * Refresh sessions except on the public privacy notice or static assets:
      * - _next/static (build output)
      * - _next/image (image optimization)
      * - favicon.ico and common image extensions
      * This keeps session refresh off the asset hot path.
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!privacy/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
