@@ -1,8 +1,8 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { mapAdvertisedProductRows, reportIdentifier } from './advertised-product-rows';
+import { isReportDay, mapAdvertisedProductRows, reportCount, reportIdentifier, reportMoneyCents } from './advertised-product-rows';
 import type { AdsApiClient } from './client';
-import { decodeProductReportFile, requireUnfilteredProductReport } from './product-report-capture';
+import { decodeProductReportFile, requireSearchTermReport, requireUnfilteredProductReport } from './product-report-capture';
 import { productReportCutoffs } from './product-report-sync';
 import type { stageObservedSearchTerms } from './search-term-capture';
 import { equalSearchTermMetrics, isSearchTermTotal, sumSearchTermMetrics, type SearchTermMetrics } from './search-term-observations';
@@ -82,4 +82,97 @@ export function reconcileCompleteSearchTerms({
   }));
   if (!equalSearchTermMetrics(expected, api)) throw new Error('Console search terms do not reconcile to Advertised Product totals.');
   return { totals: expected, performance };
+}
+
+type VerifiedConsoleSnapshot = Omit<SearchSnapshot, 'terms'> & {
+  terms: Array<SearchSnapshot['terms'][number] & { performance: SearchTermMetrics }>;
+  performance_totals: SearchTermMetrics;
+};
+
+function termKey(term: string) {
+  return term.trim().toLowerCase();
+}
+
+/** Publish measured daily API rows only after reconciling every term to the reviewed ad group. */
+export function stageReconciledSearchTermReport({
+  capture, reportId, snapshot, sellerAccountId, now,
+}: {
+  capture: Awaited<ReturnType<AdsApiClient['readExistingSearchTermReport']>>;
+  reportId: string;
+  snapshot: VerifiedConsoleSnapshot;
+  sellerAccountId: string;
+  now: number;
+}) {
+  const { start_date: startDate, end_date: endDate } = snapshot;
+  const { metadata, configuration } = requireSearchTermReport(capture.report.metadata, { reportId, startDate, endDate });
+  const generated = qualifiedTimestamp(metadata.generatedAt);
+  if (capture.source !== 'production' || capture.profileId !== snapshot.profile_id ||
+      capture.marketplaceId !== snapshot.marketplace_id || capture.profile.currencyCode !== 'USD' ||
+      capture.profile.countryCode !== 'US' || capture.profile.timezone !== 'America/Los_Angeles' ||
+      capture.profile.accountInfo?.type !== 'seller' || capture.profile.accountInfo.id !== sellerAccountId ||
+      capture.profile.accountInfo.marketplaceStringId !== snapshot.marketplace_id ||
+      !(generated >= Date.parse(productReportCutoffs(endDate).matureAfter) && generated <= now) ||
+      (configuration.filters != null && (!Array.isArray(configuration.filters) || configuration.filters.length)) ||
+      !['keywordId', 'keywordType', 'targeting', 'campaignBudgetCurrencyCode'].every(column =>
+        Array.isArray(configuration.columns) && configuration.columns.includes(column))) {
+    throw new Error('Search term report must be unfiltered, mature and scope-matched.');
+  }
+
+  const expected = new Map<string, {
+    term: string;
+    placementAsin?: string;
+    console: SearchTermMetrics[];
+    api: SearchTermMetrics[];
+  }>();
+  for (const row of snapshot.terms) {
+    const key = termKey(row.term);
+    const entry = expected.get(key) ?? { term: row.term, placementAsin: row.placementAsin, console: [], api: [] };
+    if (entry.placementAsin !== row.placementAsin) throw new Error('Search term has ambiguous placement evidence.');
+    entry.console.push(row.performance);
+    expected.set(key, entry);
+  }
+
+  const rows = decodeProductReportFile(Buffer.from(capture.report.compressedBase64, 'base64'));
+  if (rows.length !== capture.report.rowCount) throw new Error('Search term report row count differs from capture.');
+  const seen = new Set<string>();
+  const terms = rows.flatMap(row => {
+    const adGroupId = reportIdentifier(row?.adGroupId);
+    if (!adGroupId) throw new Error('Search term report has an invalid ad group.');
+    if (adGroupId !== snapshot.ad_group_id) return [];
+    const { date, searchTerm, keywordType, targeting } = row;
+    const keywordId = reportIdentifier(row.keywordId);
+    if (reportIdentifier(row.campaignId) !== snapshot.campaign_id || row.campaignBudgetCurrencyCode !== 'USD' ||
+        !isReportDay(date) || date < startDate || date > endDate ||
+        typeof searchTerm !== 'string' || !searchTerm.trim() || searchTerm.length > 500 ||
+        !keywordId || typeof keywordType !== 'string' || !keywordType ||
+        typeof targeting !== 'string' || targeting.length > 500 ||
+        !reportCount(row.clicks)) throw new Error('Search term report contains an invalid selected ad-group row.');
+    const identity = JSON.stringify([date, keywordId, keywordType, targeting, searchTerm]);
+    if (seen.has(identity)) throw new Error('Search term report contains a duplicate day, target and term.');
+    seen.add(identity);
+    const spendCents = reportMoneyCents(row.cost);
+    const salesCents = reportMoneyCents(row.sales7d);
+    const purchases = reportCount(row.purchases7d);
+    const entry = expected.get(termKey(searchTerm));
+    if (!entry || spendCents === null || salesCents === null || purchases === null) {
+      throw new Error('Search term report does not have matching terms and usable metrics.');
+    }
+    const performance = { spendCents, salesCents, purchases };
+    entry.api.push(performance);
+    return [{ term: entry.term, target: targeting,
+      ...(entry.placementAsin && { placementAsin: entry.placementAsin }), performance }];
+  });
+
+  for (const entry of expected.values()) {
+    const console = sumSearchTermMetrics(entry.console);
+    if (!entry.api.length || !console || !equalSearchTermMetrics(console, sumSearchTermMetrics(entry.api))) {
+      throw new Error('Search term API and Console metrics do not reconcile for every term.');
+    }
+  }
+  const totals = sumSearchTermMetrics(terms.map(row => row.performance));
+  if (!terms.length || !totals || !equalSearchTermMetrics(snapshot.performance_totals, totals)) {
+    throw new Error('Search term report does not match the reconciled ad-group totals.');
+  }
+  return { ...snapshot, observed_at: new Date(generated).toISOString(), source: 'ads-api',
+    captured_rows: terms.length, total_rows: terms.length, terms, performance_totals: totals };
 }

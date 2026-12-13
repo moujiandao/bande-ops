@@ -9,6 +9,8 @@
  * --check-search-terms and --publish-search-terms use the same campaign/date
  * verification, but stage the saved Console search terms instead of budget.
  * EVIDENCE_SAMPLE names the budget observation or Console search-term capture.
+ * For a complete Console capture, set ADS_CAPTURE_SEARCH_REPORT_CONTAINER and
+ * ADS_CAPTURE_SEARCH_REPORT_ID to cross-check and publish the retained API report.
  * Requires the configured Ads profile and independent expected profile/seller IDs.
  * Captures and the campaign crosswalk must already exist in networkless Supabase.
  */
@@ -44,6 +46,13 @@ async function main() {
   required(reportId, /^[a-zA-Z0-9_-]{1,128}$/);
   required(reportSample, /^[a-z0-9-]{1,80}$/);
   required(evidenceSample, /^[a-z0-9-]{1,80}$/);
+  const searchReportContainer = process.env.ADS_CAPTURE_SEARCH_REPORT_CONTAINER;
+  const searchReportId = process.env.ADS_CAPTURE_SEARCH_REPORT_ID;
+  if (searchReportContainer || searchReportId) {
+    if (!searchTerms) throw new Error('API Search term inputs require a search-term mode.');
+    required(searchReportContainer, /^[a-f0-9]{64}$/);
+    required(searchReportId, /^[a-zA-Z0-9_-]{1,128}$/);
+  }
   const profileId = required(process.env.ADS_CAPTURE_EXPECTED_PROFILE_ID, /^[1-9]\d{0,29}$/);
   const sellerAccountId = required(process.env.ADS_CAPTURE_EXPECTED_SELLER_ID, /^[A-Z0-9]{1,80}$/);
   if (profileId !== process.env.ADS_PROFILE_ID) throw new Error('Profile differs from configured scope.');
@@ -71,7 +80,7 @@ async function main() {
     }
   }
 
-  await Promise.all([confirmCapture(membershipId), confirmCapture(reportContainerId)]);
+  await Promise.all([membershipId, reportContainerId, searchReportContainer].filter(Boolean).map(confirmCapture));
   const load = async (id, sql) => JSON.parse(await psql(id, sql));
   stage = 'reading isolated source records';
   const [membership, capture, reconciliation, consoleEvidence, crosswalk, searchArchive] = await Promise.all([
@@ -157,6 +166,31 @@ async function main() {
             }
           }
         }
+        if (searchReportContainer) {
+          if (!snapshot.performance_totals) throw new Error('API reconciliation needs complete verified Console evidence.');
+          const { stageReconciledSearchTermReport } = await server.ssrLoadModule('/lib/ads/search-term-reconciliation.ts');
+          const apiReport = await load(searchReportContainer,
+            "select payload->'payload' from capture.ads_response where payload->>'kind'='search-term-report';");
+          const apiInput = { capture: apiReport, reportId: searchReportId, snapshot, sellerAccountId, now: input.now };
+          snapshot = stageReconciledSearchTermReport(apiInput);
+          if (checkOnly) {
+            const filtered = structuredClone(apiReport);
+            filtered.report.metadata.configuration.filters = [{ field: 'keywordType', values: ['EXACT'] }];
+            assert.throws(() => stageReconciledSearchTermReport({ ...apiInput, capture: filtered }), /unfiltered/);
+            assert.throws(() => stageReconciledSearchTermReport({ ...apiInput,
+              snapshot: { ...apiInput.snapshot, ad_group_id: apiInput.snapshot.ad_group_id + '0' },
+            }), /every term/);
+            const changed = structuredClone(apiInput.snapshot);
+            changed.terms[0].performance.spendCents++;
+            assert.throws(() => stageReconciledSearchTermReport({ ...apiInput, snapshot: changed }), /every term/);
+            const differentWord = structuredClone(apiInput.snapshot);
+            const term = differentWord.terms.find(row => /[a-z]/i.test(row.term));
+            if (term) {
+              term.term = term.term.replace(/[a-z]/gi, char => String.fromCodePoint(char.codePointAt(0) + 0xfee0));
+              assert.throws(() => stageReconciledSearchTermReport({ ...apiInput, snapshot: differentWord }), /matching terms|every term/);
+            }
+          }
+        }
       } else {
         snapshot = stageCapturedBudget(input);
       }
@@ -210,7 +244,8 @@ async function main() {
     await server.close();
   }
   if (checkOnly) {
-    console.log(searchTerms ? 'Verified scoped Console search-term evidence and rejected a mismatched group.'
+    console.log(searchReportContainer ? 'Verified scoped API Search term evidence against each Console term and rejected changed inputs.'
+      : searchTerms ? 'Verified scoped Console search-term evidence and rejected a mismatched group.'
       : 'Verified one scoped campaign. Rejected changed Console scope, report bytes, filters and an incorrect report type.');
     return;
   }
@@ -235,12 +270,14 @@ async function main() {
   const encoded = Buffer.from(JSON.stringify(snapshot)).toString('base64');
   const table = searchTerms ? 'public.ads_search_term_observations' : 'public.ads_budget_review_snapshots';
   const identity = searchTerms ? 'marketplace_id,profile_id,ad_group_id,start_date,end_date' : 'marketplace_id,profile_id,source';
-  const update = searchTerms ? `observed_at=excluded.observed_at,
+  const update = searchTerms ? `observed_at=excluded.observed_at, source=excluded.source,
     captured_rows=excluded.captured_rows, total_rows=excluded.total_rows, terms=excluded.terms,
     performance_totals=excluded.performance_totals
     where excluded.campaign_id=previous.campaign_id and (
-      excluded.observed_at>previous.observed_at or (
-        excluded.observed_at=previous.observed_at and
+      (excluded.source='ads-api' and previous.source='ads-console') or (
+        excluded.source=previous.source and excluded.observed_at>previous.observed_at
+      ) or (
+        excluded.source=previous.source and excluded.observed_at=previous.observed_at and
         previous.performance_totals is null and excluded.performance_totals is not null and
         previous.captured_rows=excluded.captured_rows and previous.total_rows=excluded.total_rows and
         previous.terms=(select jsonb_agg(element-'performance' order by position)

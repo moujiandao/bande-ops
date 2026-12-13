@@ -12,7 +12,7 @@ const stored = {
 describe('search-term observations', () => {
   it('returns editable targets with group and date provenance, without duplicating spelling variants', () => {
     expect(readSearchTermObservations([stored], groups, now)).toEqual({ state: 'ready', candidates: [{
-      target: { type: 'exact', value: 'Product notebook' }, adGroupId: '456', startDate: '2026-11-15',
+      target: { type: 'exact', value: 'Product notebook' }, source: 'ads-console', adGroupId: '456', startDate: '2026-11-15',
       endDate: '2026-11-21', capturedRows: 2, totalRows: 15,
     }] });
   });
@@ -76,6 +76,15 @@ describe('search-term observations', () => {
       expect(result.candidates.map(item => item.target.value)).toEqual(['C', 'A', 'B']);
       expect(result.candidates[1].performance).toEqual({ purchases: 2, salesCents: 2800, spendCents: 500 });
     }
+  });
+
+  it('exposes the API source only with complete verified ranking metrics', () => {
+    const terms = [{ term: 'API term', performance: { purchases: 1, salesCents: 100, spendCents: 20 } }];
+    const snapshot = { ...stored, source: 'ads-api', terms, captured_rows: 1, total_rows: 1 };
+    expect(readSearchTermObservations([snapshot], groups, now)).toEqual({ state: 'unavailable' });
+    expect(readSearchTermObservations([{
+      ...snapshot, performance_totals: terms[0].performance,
+    }], groups, now)).toMatchObject({ state: 'ready', candidates: [{ source: 'ads-api', performance: terms[0].performance }] });
   });
 
   it('keeps partial or mismatched performance out of candidate evidence', () => {

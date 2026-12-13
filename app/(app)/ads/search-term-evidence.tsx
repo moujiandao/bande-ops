@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { SearchTermCandidate, SearchTermObservations } from '@/lib/ads/search-term-observations';
+import { searchTermSourceLabels, type SearchTermCandidate, type SearchTermObservations } from '@/lib/ads/search-term-observations';
 import { readProductSearchTerms } from './search-term-action';
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -39,7 +39,7 @@ export function SearchTermEvidence({ sku, add, canAdd }: {
     {result && result.state !== 'ready' && <p role="status" className="text-xs text-muted">{messages[result.state]}</p>}
     {result?.state === 'ready' && <>
       <p role="status" className="text-xs text-muted">
-        Ads Console observations from ad groups that may advertise other products.
+        Observations are at ad-group scope. An ad group can advertise multiple products.
         {result.candidates.some(candidate => candidate.performance)
           ? ' Within each ad group and date range, verified terms are ranked by purchases, attributed sales, then lower spend.'
           : ' Use these terms for exploration. Per-term performance is unavailable.'}
@@ -49,7 +49,7 @@ export function SearchTermEvidence({ sku, add, canAdd }: {
         {result.candidates.map(candidate => <li key={JSON.stringify([candidate.adGroupId, candidate.target.type, candidate.target.value])}>
           <p>{candidate.target.value} · {candidate.target.type === 'asin' ? 'Product ASIN' : 'Exact keyword'}</p>
           <p className="text-xs text-muted">
-            Ad group {candidate.adGroupId} · {candidate.startDate} to {candidate.endDate} · {candidate.capturedRows} of {candidate.totalRows} source rows captured
+            {searchTermSourceLabels[candidate.source]} · Ad group {candidate.adGroupId} · {candidate.startDate} to {candidate.endDate} · {candidate.capturedRows} of {candidate.totalRows} source rows captured
           </p>
           {candidate.performance && <p className="text-xs text-muted" aria-label="Verified search term performance">
             {candidate.performance.purchases} {candidate.performance.purchases === 1 ? 'purchase' : 'purchases'} · {usd.format(candidate.performance.salesCents / 100)} attributed sales · {usd.format(candidate.performance.spendCents / 100)} spend · 7-day click

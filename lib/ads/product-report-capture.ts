@@ -88,12 +88,16 @@ export async function captureExistingProductReport(value: unknown, expected: Exp
   return { metadata: safeMetadata, ...file, mapping: mapAdvertisedProductRows(rows, expected) };
 }
 
-/** Capture raw bytes for comparison. Filters may narrow search-term coverage. */
-export async function captureExistingSearchTermReport(value: unknown, expected: ExpectedProductReport) {
-  const { metadata, configuration } = requireDailyReport(value, expected, {
+export function requireSearchTermReport(value: unknown, expected: ExpectedProductReport) {
+  return requireDailyReport(value, expected, {
     reportTypeId: 'spSearchTerm', groupBy: 'searchTerm',
     columns: ['date', 'campaignId', 'adGroupId', 'searchTerm', 'clicks', 'cost', 'purchases7d', 'sales7d'],
   });
+}
+
+/** Capture raw bytes for comparison. Filters may narrow search-term coverage. */
+export async function captureExistingSearchTermReport(value: unknown, expected: ExpectedProductReport) {
+  const { metadata, configuration } = requireSearchTermReport(value, expected);
   const { compressedBase64, rowCount } = await downloadExistingReport(metadata);
   return {
     metadata: {

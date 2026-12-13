@@ -14,7 +14,7 @@ export type ProductRowMapping =
   | { state: 'unusable'; reason: 'invalid identity or scope' | 'duplicate ad-day' | 'empty report'; rowNumber: number | null };
 
 const numberLiteral = Symbol('report number literal');
-const numericColumns = new Set(['adId', 'adGroupId', 'campaignId', 'cost', 'sales7d', 'attributedSalesSameSku7d', 'clicks', 'purchases7d']);
+const numericColumns = new Set(['adId', 'adGroupId', 'campaignId', 'keywordId', 'cost', 'sales7d', 'attributedSalesSameSku7d', 'clicks', 'purchases7d']);
 
 /** Retain number tokens before JSON.parse's IEEE-754 conversion loses precision. */
 export function preserveReportNumber(key: string, value: unknown, context?: { source: string }): unknown {
@@ -38,7 +38,7 @@ export function reportMoneyCents(value: unknown): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
-function count(value: unknown): number | null {
+export function reportCount(value: unknown): number | null {
   const raw = literal(value);
   if (raw === null || !/^\d+$/.test(raw)) return null;
   const parsed = Number(raw);
@@ -50,7 +50,7 @@ export function reportIdentifier(value: unknown): string | null {
   return raw && /^[1-9]\d*$/.test(raw) ? raw : null;
 }
 
-function isReportDay(value: unknown): value is string {
+export function isReportDay(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const day = new Date(value);
   return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
@@ -78,7 +78,7 @@ export function mapAdvertisedProductRows(rows: unknown[], scope: Scope): Product
       marketplaceId: scope.marketplaceId, profileId: scope.profileId, attributionBasis: ATTRIBUTION_BASIS, currency: 'USD',
       adId, date: day, costCents: reportMoneyCents(row.cost), salesCents: reportMoneyCents(row.sales7d),
       promotedSalesCents: reportMoneyCents(row.attributedSalesSameSku7d),
-      clicks: count(row.clicks), purchases: count(row.purchases7d),
+      clicks: reportCount(row.clicks), purchases: reportCount(row.purchases7d),
     });
   }
   return { state: 'normalized', observations };

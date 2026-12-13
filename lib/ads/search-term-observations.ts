@@ -3,7 +3,10 @@ import type { TargetEvidenceGroup } from './client';
 
 export type SearchTermMetrics = { spendCents: number; salesCents: number; purchases: number };
 
+export const searchTermSourceLabels = { 'ads-console': 'Ads Console', 'ads-api': 'Ads API' } as const;
+
 export type SearchTermCandidate = {
+  source: keyof typeof searchTermSourceLabels;
   target: DraftTarget;
   adGroupId: string;
   startDate: string;
@@ -97,7 +100,7 @@ export function readSearchTermObservations(
   for (const snapshot of snapshots) {
     const { ad_group_id: groupId, campaign_id: campaignId, start_date: startDate, end_date: endDate,
       observed_at: observedAt, captured_rows: capturedRows, total_rows: totalRows, terms, source } = snapshot;
-    if (source !== 'ads-console' || typeof groupId !== 'string' || typeof campaignId !== 'string' ||
+    if ((source !== 'ads-console' && source !== 'ads-api') || typeof groupId !== 'string' || typeof campaignId !== 'string' ||
         byGroup.get(groupId) !== campaignId || !calendarDay(startDate) || !calendarDay(endDate) || startDate > endDate ||
         !positiveCount(capturedRows) || !positiveCount(totalRows) || capturedRows > totalRows ||
         !Array.isArray(terms) || terms.length !== capturedRows || typeof observedAt !== 'string') {
@@ -109,8 +112,9 @@ export function readSearchTermObservations(
 
     hasRecentCapture = true;
     if (shownGroups.has(groupId)) continue;
-    const observations = terms.filter(term => !isSearchTermTotal(term?.term, term?.target, totalRows));
+    const observations = source === 'ads-api' ? terms : terms.filter(term => !isSearchTermTotal(term?.term, term?.target, totalRows));
     const performance = observations.length === totalRows ? reconciledPerformance(observations, snapshot.performance_totals) : null;
+    if (source === 'ads-api' && !performance) return { state: 'unavailable' };
     const byTarget = new Map<string, { target: DraftTarget; metrics: SearchTermMetrics[] }>();
     observations.forEach((term, index) => {
       const target = asSearchTermTarget(term);
@@ -123,10 +127,10 @@ export function readSearchTermObservations(
 
     if (!byTarget.size) continue;
     shownGroups.add(groupId);
-    const groupCandidates = [...byTarget.values()].map(({ target, metrics }) => {
+    const groupCandidates = [...byTarget.values()].map(({ target, metrics }): SearchTermCandidate => {
       const totals = performance && sumSearchTermMetrics(metrics);
       return {
-        target, adGroupId: groupId, startDate, endDate, capturedRows: observations.length, totalRows,
+        target, source, adGroupId: groupId, startDate, endDate, capturedRows: observations.length, totalRows,
         ...(totals && { performance: totals }),
       };
     });

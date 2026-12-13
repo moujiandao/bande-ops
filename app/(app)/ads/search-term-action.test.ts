@@ -41,7 +41,7 @@ describe('scoped search-term evidence', () => {
     mocks.createAdminClient.mockReturnValue({ from: (table: string) => table === 'ads_membership_snapshots' ? coverage : observations });
     await expect(readProductSearchTerms('SKU')).resolves.toEqual({ state: 'missing' });
     expect(observations.eq.mock.calls).toEqual([
-      ['marketplace_id', 'ATVPDKIKX0DER'], ['profile_id', '123'], ['source', 'ads-console'],
+      ['marketplace_id', 'ATVPDKIKX0DER'], ['profile_id', '123'],
     ]);
     expect(observations.in).toHaveBeenCalledExactlyOnceWith('ad_group_id', ['456']);
   });

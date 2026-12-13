@@ -159,7 +159,7 @@ describe('draft form', () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
     mocks.readProductSearchTerms.mockResolvedValueOnce({ state: 'ready', candidates: [{
-      target: { type: 'exact', value: 'example notebook' }, adGroupId: '456', startDate: '2026-11-15',
+      target: { type: 'exact', value: 'example notebook' }, source: 'ads-console', adGroupId: '456', startDate: '2026-11-15',
       endDate: '2026-11-21', capturedRows: 1, totalRows: 5,
     }] });
     await act(async () => root.render(<DraftForm draft={null} id="7028d254-f4a2-4e62-af4a-79eff809128e" initialSku="SKU" initialTargeting="manual" campaignTemplate="{sku} {targeting}" groupTemplate="{sku} {targeting}" />));

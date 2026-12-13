@@ -28,7 +28,7 @@ export async function readProductSearchTerms(sku: string): Promise<SearchTermObs
 
     const observed = await admin.from('ads_search_term_observations')
       .select('ad_group_id,campaign_id,start_date,end_date,observed_at,captured_rows,total_rows,source,terms,performance_totals')
-      .eq('marketplace_id', marketplace).eq('profile_id', account.profileId).eq('source', 'ads-console')
+      .eq('marketplace_id', marketplace).eq('profile_id', account.profileId)
       .in('ad_group_id', groups.map(group => group.adGroupId))
       .order('end_date', { ascending: false }).order('observed_at', { ascending: false }).limit(50);
     if (observed.error || !observed.data) return { state: 'unavailable' };

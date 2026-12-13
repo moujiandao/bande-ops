@@ -6,7 +6,7 @@ import type { CampaignDraft, DraftTarget, Targeting } from '@/lib/ads/drafts';
 import { DEFAULT_DRAFT_TEMPLATE, MAX_DRAFT_DESCRIPTOR_LENGTH, draftName, needsDraftDescriptor } from '@/lib/ads/naming';
 import { checkCampaignName, saveDraft, type CampaignNameCheck } from '../actions';
 import { SearchTermEvidence } from '../../search-term-evidence';
-import type { SearchTermCandidate } from '@/lib/ads/search-term-observations';
+import { searchTermSourceLabels, type SearchTermCandidate } from '@/lib/ads/search-term-observations';
 import { TargetEvidence } from '../../target-evidence';
 
 export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTemplate, groupTemplate, defaults = null }: {
@@ -85,7 +85,7 @@ export function DraftForm({ draft, id, initialSku, initialTargeting, campaignTem
 
   function withSearchTermNote(candidate: SearchTermCandidate) {
     const kind = candidate.target.type === 'asin' ? 'product placement' : 'search term';
-    const source = `Ads Console ${kind} “${candidate.target.value}”, ad group ${candidate.adGroupId}, ${candidate.startDate} to ${candidate.endDate}.`;
+    const source = `${searchTermSourceLabels[candidate.source]} ${kind} “${candidate.target.value}”, ad group ${candidate.adGroupId}, ${candidate.startDate} to ${candidate.endDate}.`;
     return notes.split('\n').includes(source) ? notes : [notes, source].filter(Boolean).join('\n');
   }
 
