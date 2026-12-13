@@ -1,6 +1,10 @@
-# Release 1 Ads review and drafts still has open gates
+# Release 1 Ads review and drafts verification record
 
 The Ads page refreshes live US product-ad coverage and [reads the configured existing daily report](PROGRESS.md#daily-product-report-refresh) into isolated Supabase. The [authenticated walkthrough](PROGRESS.md#read-only-product-coverage-refresh) used a real coverage gap. The [scope-matched Console comparison](PROGRESS.md#sponsored-products-console-reconciliation) matched membership, campaign state, spend and attributed sales for one live sample.
+
+## Resolution
+
+The [final live budget verification](PROGRESS.md#release-1-final-live-budget-verification) combined fresh reconciled Ads evidence and authorized FBA data in isolated Supabase. Under the configured isolated reorder settings, only one of the two advertised SKUs cleared its reorder point, so the dashboard correctly withheld the campaign. This completes the Release 1 acceptance sample. A production recommendation depends on current evidence and the operator’s actual settings.
 
 ## Evidence
 
@@ -11,8 +15,8 @@ The [consolidated audit](PROGRESS.md#consolidated-release-candidate-audit) passe
 - The [daily report refresh](PROGRESS.md#daily-product-report-refresh) verified live dashboard ingestion for November 15–21, 2026. An authenticated user can refresh the approved existing report. A newer report must be separately made available to advance the reporting dates.
 - [Dated live budget evidence](PROGRESS.md#budget-and-stock-source-verification) establishes a minimum of two distinct exhaustion days for the reconciled campaign. [The stock gate](PROGRESS.md#current-stock-evidence-for-budget-review) now reads current FBA mirrors and verifies the enabled SKU set. It was exercised with isolated FBA test rows. [The isolated publisher](PROGRESS.md#budget-evidence-publisher) replayed the verified campaign inputs and preserved freshness. The [authorized FBA replay](PROGRESS.md#authorized-us-fba-stock-and-ledger-verification) verified matched live stock and demand for both SKUs separately. One met the stock threshold using isolated test settings. The prior Ads snapshot was stale at replay time. [Existing targets and negatives](PROGRESS.md#existing-targets-and-negatives) render in drafts using live Ads data. The [search-term explorer](PROGRESS.md#scoped-search-term-exploration) uses the dated shared ad-group capture for manual keywords and [verified ASIN placement candidates](PROGRESS.md#live-product-placement-exploration). The [date-scope recheck](PROGRESS.md#console-search-term-date-scope-recheck) reconciled Console and API totals and found the prior mismatch came from a captured summary row. The [complete 95-row Console capture](PROGRESS.md#complete-dated-search-term-capture) reconciled to the same ad group. [Performance ranking](PROGRESS.md#ranked-search-term-review) is verified for that mature capture. The [authorized Daily API report](PROGRESS.md#authorized-search-term-report-reconciliation) was captured and reconciled against the Console sample. The [API score publication](PROGRESS.md#api-search-term-ranking-publication) was verified in isolated Supabase, including source and date provenance in saved drafts.
 
-## Unblock and first action
+## Previous blocker
 
-For the live budget decision, make a fresh Daily US Sponsored Products Advertised Product report available for the reconciled November 15–21, 2026 window, or separately authorize one new report. Refresh the authorized Ads membership and replay the dated budget evidence. Combine it in isolated Supabase with current authorized FBA stock and Ledger demand for the enabled SKUs and the confirmed reorder settings. A qualifying live recommendation requires every enabled SKU to pass the stock rule. The [public API contract check](PROGRESS.md#budget-source-contract-and-report-scope) found no pull endpoint for arbitrary historical budget dates. The verified dated Console evidence supplies that part of the replay.
+The previous Advertised Product report expired before the live FBA evidence became available. Brian authorized a fresh report. Its completed rows and current membership matched the previous reconciliation, and the dashboard evaluated the campaign using the existing stock rule.
 
-Production Supabase and live campaign records are outside the write scope. The release remains incomplete.
+Production Supabase and live campaign records were outside the write scope. The branch has not been merged or deployed.
