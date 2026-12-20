@@ -18,10 +18,10 @@ export function configuredMembershipAccount(): CaptureAccount | null {
   const databaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!databaseUrl || !URL.canParse(databaseUrl)) return null;
   const database = new URL(databaseUrl);
-  // This live review is limited to an isolated local Supabase instance.
-  if (database.protocol !== 'http:' || database.hostname !== '127.0.0.1' ||
-      !database.port || database.pathname !== '/' || database.username ||
-      database.password || database.search || database.hash) return null;
+  const isLoopback = database.protocol === 'http:' && database.hostname === '127.0.0.1' && Boolean(database.port);
+  const isHostedHttps = database.protocol === 'https:' && Boolean(database.hostname) && database.hostname !== '127.0.0.1';
+  if ((!isLoopback && !isHostedHttps) || database.pathname !== '/' ||
+      database.username || database.password || database.search || database.hash) return null;
   const profileId = process.env.ADS_CAPTURE_EXPECTED_PROFILE_ID?.trim();
   const sellerAccountId = process.env.ADS_CAPTURE_EXPECTED_SELLER_ID?.trim();
   if (!profileId || !sellerAccountId || profileId !== process.env.ADS_PROFILE_ID?.trim()) return null;

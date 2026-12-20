@@ -22,19 +22,28 @@ describe('membership environment', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each(['https://example.supabase.co', 'http://127.0.0.1:57521@elsewhere.test'])(
-    'does not configure a live refresh for %s', url => {
+  it.each([
+    'http://example.supabase.co',
+    'http://127.0.0.1:57521@elsewhere.test',
+    'https://user:pass@example.supabase.co',
+    'https://example.supabase.co/extra',
+    'https://example.supabase.co?query=1',
+    'https://example.supabase.co#frag',
+    'https://127.0.0.1:57521',
+    'http://127.0.0.1',
+  ])('does not configure a live refresh for %s', url => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', url);
+    expect(configuredMembershipAccount()).toBeNull();
+  });
+
+  it.each(['http://127.0.0.1:57521', 'https://example.supabase.co'])(
+    'requires the independently expected profile for %s', url => {
       vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', url);
+      expect(configuredMembershipAccount()).toEqual(account);
+      vi.stubEnv('ADS_PROFILE_ID', 'unexpected');
       expect(configuredMembershipAccount()).toBeNull();
     },
   );
-
-  it('requires the independently expected profile on loopback', () => {
-    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:57521');
-    expect(configuredMembershipAccount()).toEqual(account);
-    vi.stubEnv('ADS_PROFILE_ID', 'unexpected');
-    expect(configuredMembershipAccount()).toBeNull();
-  });
 });
 
 describe('syncAdsMembership', () => {
