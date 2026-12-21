@@ -1,5 +1,3 @@
-import { Badge } from "@/components/ui/badge";
-
 /**
  * Dashboard landing page. Renders inside the Ops App shell (mounted in the
  * protected `(app)` layout). Server component, no data fetching yet.
@@ -18,18 +16,21 @@ export default function DashboardPage() {
         </p>
       </header>
 
-      <section className="max-w-md rounded-panel border border-border bg-panel p-5">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-medium text-foreground">
-            Module 1: Catalog &amp; Inventory
-          </h2>
-          <Badge variant="accent">In progress</Badge>
-        </div>
-        <p className="mt-2 text-sm text-muted">
-          Synced mirror of catalog and inventory from Amazon, plus the
-          operational layer for reorder recommendations.
-        </p>
-      </section>
+      <nav aria-label="Module shortcuts" className="grid gap-4 lg:grid-cols-3">
+        {[
+          { label: "Catalog & Inventory", href: "/catalog" },
+          { label: "Supplier Reorder", href: "/reorder" },
+          { label: "Ads", href: "/ads" },
+        ].map(({ label, href }) => (
+          <a
+            key={href}
+            href={href}
+            className="rounded-panel border border-border bg-panel p-5 text-sm font-medium text-foreground transition-colors hover:bg-panel-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
     </div>
   );
 }
