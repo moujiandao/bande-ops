@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { parseV3State, parseV3Budget, parseV3Campaign } from './v3';
+import {
+  parseV3State,
+  parseV3Budget,
+  parseV3TargetingType,
+  parseV3Date,
+  parseV3Campaign,
+} from './v3';
 import type { Campaign } from './types';
 
 // The v3 parsers are the load-bearing seam between the Sponsored Products v3
@@ -82,6 +88,41 @@ describe('parseV3Budget', () => {
   });
 });
 
+describe('parseV3TargetingType', () => {
+  it.each([
+    ['AUTO', 'automatic'],
+    ['auto', 'automatic'],
+    ['MANUAL', 'manual'],
+    ['manual', 'manual'],
+  ] as const)('maps %s -> %s', (raw, expected) => {
+    expect(parseV3TargetingType(raw)).toBe(expected);
+  });
+
+  it.each([undefined, null, '', 'UNKNOWN', 123])(
+    'maps %p to null (UNKNOWN)',
+    (raw) => {
+      expect(parseV3TargetingType(raw)).toBeNull();
+    },
+  );
+});
+
+describe('parseV3Date', () => {
+  it('accepts canonical YYYY-MM-DD dates', () => {
+    expect(parseV3Date('2026-04-11')).toBe('2026-04-11');
+  });
+
+  it('normalizes compact YYYYMMDD dates to YYYY-MM-DD', () => {
+    expect(parseV3Date('20260411')).toBe('2026-04-11');
+  });
+
+  it.each([undefined, null, '', 'not-a-date', '2026-02-30', '2026-13-01', 20260411])(
+    'rejects %p as null',
+    (raw) => {
+      expect(parseV3Date(raw)).toBeNull();
+    },
+  );
+});
+
 describe('parseV3Campaign', () => {
   it('parses a full v3 campaign object into a normalized Campaign', () => {
     const raw = {
@@ -89,6 +130,9 @@ describe('parseV3Campaign', () => {
       name: 'Bande SP — Brand Defense',
       state: 'ENABLED',
       budget: { budget: 25, budgetType: 'DAILY' },
+      targetingType: 'AUTO',
+      startDate: '2026-04-11',
+      endDate: '2026-12-31',
     };
 
     expect(parseV3Campaign(raw)).toEqual<Campaign>({
@@ -96,15 +140,18 @@ describe('parseV3Campaign', () => {
       name: 'Bande SP — Brand Defense',
       state: 'enabled',
       dailyBudget: 25,
+      targetingType: 'automatic',
+      startDate: '2026-04-11',
+      endDate: '2026-12-31',
     });
   });
 
-  it('stringifies a numeric campaignId and preserves UNKNOWN budget as null', () => {
+  it('stringifies a numeric campaignId and preserves UNKNOWN budget and metadata as null', () => {
     const raw = {
       campaignId: 222222222,
       name: 'Bande SP — Legacy Import',
       state: 'PAUSED',
-      // no budget object at all
+      // no budget or metadata fields
     };
 
     expect(parseV3Campaign(raw)).toEqual<Campaign>({
@@ -112,6 +159,9 @@ describe('parseV3Campaign', () => {
       name: 'Bande SP — Legacy Import',
       state: 'paused',
       dailyBudget: null,
+      targetingType: null,
+      startDate: null,
+      endDate: null,
     });
   });
 
@@ -121,6 +171,9 @@ describe('parseV3Campaign', () => {
       name: '',
       state: 'paused',
       dailyBudget: null,
+      targetingType: null,
+      startDate: null,
+      endDate: null,
     });
   });
 });

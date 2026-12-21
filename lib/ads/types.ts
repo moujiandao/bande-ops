@@ -26,6 +26,9 @@ export {
 /** Lifecycle state of a Sponsored Products campaign. */
 export type CampaignState = 'enabled' | 'paused' | 'archived';
 
+/** Targeting type of a Sponsored Products campaign. */
+export type CampaignTargetingType = 'automatic' | 'manual';
+
 /**
  * Minimal Sponsored Products campaign shape (PII-free).
  *
@@ -38,6 +41,12 @@ export interface Campaign {
   state: CampaignState;
   /** null = UNKNOWN (see UNKNOWN-budget convention above). */
   dailyBudget: number | null;
+  /** null/undefined = UNKNOWN (not reported or not yet synced). */
+  targetingType?: CampaignTargetingType | null;
+  /** ISO calendar date 'YYYY-MM-DD', or null/undefined if UNKNOWN. */
+  startDate?: string | null;
+  /** ISO calendar date 'YYYY-MM-DD', or null/undefined when no end date is set. */
+  endDate?: string | null;
 }
 
 /**
@@ -51,6 +60,9 @@ export interface AdsCampaignRow {
   name: string;
   state: CampaignState;
   daily_budget: number | null;
+  targeting_type: CampaignTargetingType | null;
+  start_date: string | null;
+  end_date: string | null;
   synced_at: string;
 }
 

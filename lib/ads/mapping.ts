@@ -37,6 +37,9 @@ export function mapCampaignToRow(
     state: campaign.state,
     // Preserve UNKNOWN: null budget stays null, never 0.
     daily_budget: campaign.dailyBudget,
+    targeting_type: campaign.targetingType ?? null,
+    start_date: campaign.startDate ?? null,
+    end_date: campaign.endDate ?? null,
     synced_at: syncedAt.toISOString(),
   };
 }

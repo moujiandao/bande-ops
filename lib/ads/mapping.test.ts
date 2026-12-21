@@ -16,6 +16,9 @@ describe('mapCampaignToRow', () => {
       name: 'Bande SP — Brand Defense',
       state: 'enabled',
       dailyBudget: 25,
+      targetingType: 'manual',
+      startDate: '2026-04-11',
+      endDate: null,
     };
 
     const row = mapCampaignToRow(campaign, { syncedAt: FIXED });
@@ -26,6 +29,9 @@ describe('mapCampaignToRow', () => {
       name: 'Bande SP — Brand Defense',
       state: 'enabled',
       daily_budget: 25,
+      targeting_type: 'manual',
+      start_date: '2026-04-11',
+      end_date: null,
       synced_at: FIXED.toISOString(),
     });
   });

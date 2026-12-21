@@ -138,7 +138,21 @@ function money(cents: number | null | undefined) {
   return cents == null ? 'Unknown' : usd.format(cents / 100);
 }
 
-export default async function AdsPage() {
+type AdsTab = 'campaigns' | 'products' | 'budgets';
+
+function resolveAdsTab(raw: string | string[] | undefined): AdsTab {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === 'products' || value === 'budgets') return value;
+  return 'campaigns';
+}
+
+export default async function AdsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string | string[] }>;
+} = {}) {
+  const resolvedParams = searchParams ? await searchParams : {};
+  const activeTab = resolveAdsTab(resolvedParams.tab);
   const supabase = await createClient();
 
   // Role gates the write-back controls: only an owner may pause campaigns or
@@ -152,7 +166,7 @@ export default async function AdsPage() {
     supabase
       .from('ads_campaigns')
       .select(
-        'marketplace_id, campaign_id, name, state, daily_budget, synced_at',
+        'marketplace_id, campaign_id, name, state, daily_budget, targeting_type, start_date, end_date, synced_at',
       )
       .order('name', { ascending: true }),
     supabase
@@ -246,15 +260,26 @@ export default async function AdsPage() {
       name: row.name,
       state: row.state,
       daily_budget: row.daily_budget,
+      targeting_type: row.targeting_type ?? null,
+      start_date: row.start_date ?? null,
+      end_date: row.end_date ?? null,
+      impressions: metrics?.impressions ?? null,
+      clicks: metrics?.clicks ?? null,
       cost: metrics?.cost ?? null,
       sales: metrics?.sales ?? null,
     };
   });
 
   const lastSynced = mostRecentSyncedAt(rows);
+  const tabClass = (tab: AdsTab) =>
+    `inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+      activeTab === tab
+        ? 'border-accent text-foreground'
+        : 'border-transparent text-muted hover:border-border-strong hover:text-foreground'
+    }`;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -262,8 +287,7 @@ export default async function AdsPage() {
           </h1>
           <p className="max-w-prose text-sm text-muted">
             Synced mirror of your Sponsored Products campaigns. Amazon is the
-            source of truth. Product review requires membership and reporting
-            data, and the campaign table below shows the existing mirror.
+            source of truth.
           </p>
         </div>
 
@@ -289,6 +313,45 @@ export default async function AdsPage() {
         </div>
       </header>
 
+      <nav
+        aria-label="Ads views"
+        className="flex items-center gap-2 border-b border-border"
+      >
+        <Link
+          href="/ads"
+          aria-current={activeTab === 'campaigns' ? 'page' : undefined}
+          className={tabClass('campaigns')}
+        >
+          <span>Campaigns</span>
+          <span className="rounded-full bg-panel-muted px-2 py-0.5 text-xs tabular-nums text-muted">
+            {rows.length}
+          </span>
+        </Link>
+        <Link
+          href="/ads?tab=products"
+          aria-current={activeTab === 'products' ? 'page' : undefined}
+          className={tabClass('products')}
+        >
+          <span>Product review</span>
+          <span className="rounded-full bg-panel-muted px-2 py-0.5 text-xs tabular-nums text-muted">
+            {productRows.length}
+          </span>
+        </Link>
+        <Link
+          href="/ads?tab=budgets"
+          aria-current={activeTab === 'budgets' ? 'page' : undefined}
+          className={tabClass('budgets')}
+        >
+          <span>Budget review</span>
+          {budgetReview.state === 'current' ? (
+            <span className="rounded-full bg-panel-muted px-2 py-0.5 text-xs tabular-nums text-muted">
+              {budgetReview.candidates.length}
+            </span>
+          ) : null}
+        </Link>
+      </nav>
+
+      {activeTab === 'products' ? (
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Product Ads review</h2><div className="flex gap-4"><Link className="text-sm underline" href="/ads/preferences">Ads preferences</Link><Link className="text-sm underline" href="/ads/drafts/new">New draft</Link></div></div>
         {canRefreshCoverage && (
@@ -362,7 +425,9 @@ export default async function AdsPage() {
         </tbody></table></div>}
         {draftsRes.error ? <p role="alert" className="text-sm">Could not load saved drafts. The draft database migration may be pending.</p> : <div><h3 className="font-medium">Saved drafts</h3>{(draftsRes.data ?? []).length === 0 ? <p className="text-sm text-muted">No saved drafts.</p> : <ul className="mt-2 space-y-2">{(draftsRes.data ?? []).map((draft: {id: string; sku: string; campaign_name: string}) => <li key={draft.id}><Link className="text-sm underline" href={`/ads/drafts/${draft.id}`}>{draft.campaign_name} ({draft.sku})</Link></li>)}</ul>}</div>}
       </section>
+      ) : null}
 
+      {activeTab === 'budgets' ? (
       <section className="flex flex-col gap-3 rounded-panel border border-border bg-panel p-4">
         <div>
           <h2 className="text-lg font-semibold">Campaign budget review</h2>
@@ -390,8 +455,57 @@ export default async function AdsPage() {
           {budgetReview.insufficient > 0 && <p className="text-xs text-muted">Budget or stock evidence was insufficient for {budgetReview.insufficient} {budgetReview.insufficient === 1 ? 'campaign' : 'campaigns'}.</p>}
         </>}
       </section>
+      ) : null}
+
+      {activeTab === 'campaigns' ? (
+        <>
+          {metricsError ? (
+            <div className="rounded-panel border border-border bg-panel-muted p-3 text-xs text-foreground">
+              ⚠ Campaign metrics failed to load ({metricsError.message}). Spend / ACOS
+              / ROAS below read &ldquo;Unknown&rdquo; because of this load error — not
+              because Amazon reported them as unknown.
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="rounded-panel border border-border bg-panel p-5 text-sm text-muted">
+              Couldn&apos;t load the campaigns mirror: {error.message}
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="flex flex-col items-start gap-3 rounded-panel border border-dashed border-border bg-panel p-8">
+              <h2 className="text-sm font-medium text-foreground">No campaigns yet</h2>
+              <p className="max-w-prose text-sm text-muted">
+                The mirror is empty. Run a sync to pull your Sponsored Products
+                campaigns from Amazon into this view.
+              </p>
+              <form action={syncAdsAction}>
+                <button
+                  type="submit"
+                  className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:opacity-90"
+                >
+                  Sync now
+                </button>
+              </form>
+            </div>
+          ) : (
+            <section className="flex flex-col gap-3" aria-labelledby="campaign-table-heading">
+              <h2 id="campaign-table-heading" className="sr-only">Campaigns</h2>
+              <AdsTable
+                rows={tableRows}
+                acosTarget={acosTarget}
+                isOwner={isOwner}
+                lastSynced={lastSynced}
+              />
+              <p role="status" className="rounded-panel border border-border bg-panel-muted p-3 text-xs text-muted">
+                The existing campaign metrics do not include a reporting window or attribution maturity. Their freshness is unverified. Flags and suggestions are provisional, and do not use the product review thresholds. Check the dates and attribution in Amazon before acting.
+              </p>
+            </section>
+          )}
+        </>
+      ) : null}
 
       {/* ACOS target editor (operational, user-authored). Drives 'high-acos'. */}
+      {activeTab === 'campaigns' || activeTab === 'budgets' ? (
       <section className="flex flex-col gap-2 rounded-panel border border-border bg-panel p-4">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-sm font-semibold text-foreground">ACOS target</h2>
@@ -430,44 +544,7 @@ export default async function AdsPage() {
           </button>
         </form>
       </section>
-
-      {metricsError ? (
-        <div className="rounded-panel border border-border bg-panel-muted p-3 text-xs text-foreground">
-          ⚠ Campaign metrics failed to load ({metricsError.message}). Spend / ACOS
-          / ROAS below read &ldquo;Unknown&rdquo; because of this load error — not
-          because Amazon reported them as unknown.
-        </div>
       ) : null}
-
-      {error ? (
-        <div className="rounded-panel border border-border bg-panel p-5 text-sm text-muted">
-          Couldn&apos;t load the campaigns mirror: {error.message}
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 rounded-panel border border-dashed border-border bg-panel p-8">
-          <h2 className="text-sm font-medium text-foreground">No campaigns yet</h2>
-          <p className="max-w-prose text-sm text-muted">
-            The mirror is empty. Run a sync to pull your Sponsored Products
-            campaigns from Amazon into this view.
-          </p>
-          <form action={syncAdsAction}>
-            <button
-              type="submit"
-              className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground transition-colors hover:opacity-90"
-            >
-              Sync now
-            </button>
-          </form>
-        </div>
-      ) : (
-        <section className="flex flex-col gap-3" aria-labelledby="campaign-table-heading">
-          <h2 id="campaign-table-heading" className="text-lg font-semibold">Campaigns</h2>
-          <p role="status" className="rounded-panel border border-border bg-panel-muted p-3 text-sm text-foreground">
-            The existing campaign metrics do not include a reporting window or attribution maturity. Their freshness is unverified. Flags and suggestions are provisional, and do not use the product review thresholds. Check the dates and attribution in Amazon before acting.
-          </p>
-          <AdsTable rows={tableRows} acosTarget={acosTarget} isOwner={isOwner} />
-        </section>
-      )}
     </div>
   );
 }

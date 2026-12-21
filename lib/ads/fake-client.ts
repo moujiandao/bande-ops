@@ -58,19 +58,28 @@ export class FakeAdsClient implements AdsClient {
         name: 'Bande SP — Brand Defense',
         state: 'enabled',
         dailyBudget: 25,
+        targetingType: 'manual',
+        startDate: '2026-04-11',
+        endDate: null,
       },
       {
         campaignId: '222222222',
         name: 'Bande SP — Auto Discovery',
         state: 'paused',
         dailyBudget: 10,
+        targetingType: 'automatic',
+        startDate: '2026-03-01',
+        endDate: '2026-12-31',
       },
       {
-        // UNKNOWN budget: Amazon reported non-numeric/unavailable.
+        // UNKNOWN budget & metadata: Amazon reported non-numeric/unavailable.
         campaignId: '333333333',
         name: 'Bande SP — Legacy Import',
         state: 'enabled',
         dailyBudget: null,
+        targetingType: null,
+        startDate: null,
+        endDate: null,
       },
     ];
   }
