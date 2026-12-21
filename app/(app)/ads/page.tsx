@@ -150,7 +150,7 @@ export default async function AdsPage({
   searchParams,
 }: {
   searchParams?: Promise<{ tab?: string | string[] }>;
-} = {}) {
+}) {
   const resolvedParams = searchParams ? await searchParams : {};
   const activeTab = resolveAdsTab(resolvedParams.tab);
   const supabase = await createClient();
@@ -315,7 +315,7 @@ export default async function AdsPage({
 
       <nav
         aria-label="Ads views"
-        className="flex items-center gap-2 border-b border-border"
+        className="flex flex-wrap items-center gap-2 border-b border-border"
       >
         <Link
           href="/ads"
@@ -348,6 +348,9 @@ export default async function AdsPage({
               {budgetReview.candidates.length}
             </span>
           ) : null}
+        </Link>
+        <Link href="/ads/targeting" className="border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted hover:text-foreground">
+          Targeting
         </Link>
       </nav>
 

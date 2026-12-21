@@ -44,8 +44,8 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 function requireDailyReport(value: unknown, expected: ExpectedProductReport, specification: {
-  reportTypeId: 'spAdvertisedProduct' | 'spSearchTerm';
-  groupBy: 'advertiser' | 'searchTerm';
+  reportTypeId: 'spAdvertisedProduct' | 'spSearchTerm' | 'spTargeting';
+  groupBy: 'advertiser' | 'searchTerm' | 'targeting';
   columns: readonly string[];
 }) {
   const metadata = record(value);
@@ -74,10 +74,10 @@ export function requireUnfilteredProductReport(value: unknown, expected: Expecte
   return metadata;
 }
 
-function downloadExistingReport(metadata: Record<string, unknown>) {
+function downloadExistingReport(metadata: Record<string, unknown>, signal?: AbortSignal) {
   const expires = typeof metadata.urlExpiresAt === 'string' ? Date.parse(metadata.urlExpiresAt) : NaN;
   if (!Number.isFinite(expires) || expires <= Date.now()) throw new Error('Ads report link is expired.');
-  return readReportFile(metadata.url, metadata.fileSize);
+  return readReportFile(metadata.url, metadata.fileSize, signal);
 }
 
 /** Download a verified, existing report. Metadata is returned without the signed URL. */
@@ -111,14 +111,14 @@ export async function captureExistingSearchTermReport(value: unknown, expected: 
   };
 }
 
-export async function readReportFile(rawUrl: unknown, fileSize: unknown) {
+export async function readReportFile(rawUrl: unknown, fileSize: unknown, signal?: AbortSignal) {
   if (typeof fileSize !== 'number' || !Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > MAX_COMPRESSED) {
     throw new Error('Ads report compressed file size is unsupported.');
   }
   const url = reportUrl(rawUrl);
   let response: Response;
   try {
-    response = await fetch(url, { method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+    response = await fetch(url, { method: 'GET', redirect: 'error', cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) });
   } catch {
     throw new Error('Could not download the existing Ads report.');
   }
@@ -160,4 +160,15 @@ export function decodeProductReportFile(compressed: Buffer): Record<string, unkn
   }
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('Ads report had no data rows.');
   return rows as Record<string, unknown>[];
+}
+
+export async function downloadTargetReport(value: unknown, expected: ExpectedProductReport, signal: AbortSignal) {
+  const { metadata, configuration } = requireDailyReport(value, expected, {
+    reportTypeId: 'spTargeting', groupBy: 'targeting',
+    columns: ['date', 'campaignId', 'adGroupId', 'keywordId', 'keywordType', 'matchType', 'clicks', 'cost', 'sales7d'],
+  });
+  const filters = configuration.filters;
+  if (filters != null && (!Array.isArray(filters) || filters.length)) throw new Error('Filtered target report.');
+  const { rows } = await downloadExistingReport(metadata, signal);
+  return { rows, generatedAt: metadata.generatedAt };
 }

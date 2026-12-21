@@ -1,3 +1,5 @@
+import { assertTargetReports, currentTargets, normalizeTargetReport, type TargetLists } from './target-source';
+import { REPORT_TIMEZONE } from './product-report-sync';
 import 'server-only';
 
 import {
@@ -11,7 +13,7 @@ import { getAdsConfig, type AdsConfig } from './config';
 import { DEFAULT_MARKETPLACE } from './types';
 import type { Campaign, CampaignMetrics, CampaignState } from './types';
 import { parseV3Campaign } from './v3';
-import { assertExpectedProductReport, captureExistingProductReport, captureExistingSearchTermReport, REPORT_METADATA_MEDIA_TYPE, type ExpectedProductReport } from './product-report-capture';
+import { downloadTargetReport, assertExpectedProductReport, captureExistingProductReport, captureExistingSearchTermReport, REPORT_METADATA_MEDIA_TYPE, type ExpectedProductReport } from './product-report-capture';
 
 /**
  * The single test seam for the Ads module.
@@ -451,13 +453,42 @@ export class AdsApiClient implements AdsClient {
     if (expected.source !== 'production') throw new Error('The verified report storage endpoint is production only.');
     const signal = AbortSignal.timeout(120_000);
     const scope = await this.verifyCaptureAccount(expected, signal);
-    const metadata = await this.request<unknown>({
+    return { scope, metadata: await this.reportMetadata(report, signal) };
+  }
+
+  private reportMetadata(report: ExpectedProductReport, signal: AbortSignal) {
+    return this.request<unknown>({
       method: 'GET',
       path: `/reporting/reports/${report.reportId}`,
       mediaType: REPORT_METADATA_MEDIA_TYPE,
       captureSignal: signal,
     });
-    return { scope, metadata };
+  }
+
+  /** One verified profile and deadline for all report and current configuration reads. */
+  async readTargetReview(expected: CaptureAccount, reports: ExpectedProductReport[]) {
+    assertTargetReports(reports);
+    if (expected.source !== 'production') throw new Error('Production target reports required.');
+    const signal = AbortSignal.timeout(90_000);
+    const { profile } = await this.verifyCaptureAccount(expected, signal);
+    if (profile.timezone !== REPORT_TIMEZONE) throw new Error('Unknown Ads calendar.');
+    const history = [];
+    for (const report of reports) {
+      const metadata = await this.reportMetadata(report, signal);
+      const file = await downloadTargetReport(metadata, report, signal);
+      history.push(normalizeTargetReport(report, file.rows, file.generatedAt));
+    }
+    const filters = { stateFilter: { include: ['ENABLED', 'PAUSED'] } };
+    const lists = { campaigns: [], adGroups: [], keywords: [], targetingClauses: [] } as TargetLists;
+    for (const definition of [
+      { ...MEMBERSHIP_LISTS.campaigns, collection: 'campaigns' },
+      { ...MEMBERSHIP_LISTS.adGroups, collection: 'adGroups' },
+      TARGET_LISTS[0], TARGET_LISTS[1],
+    ] as const) {
+      const pages = await this.readAdEntityPages(definition, filters, signal, 'target review', undefined, 50);
+      lists[definition.collection] = pages.flatMap(page => (page as TargetLists)[definition.collection]);
+    }
+    return { history, targets: currentTargets(lists), observedAt: new Date().toISOString() };
   }
 
   async readTargetEvidencePages(expected: CaptureAccount, groups: readonly TargetEvidenceGroup[]) {
@@ -492,6 +523,7 @@ export class AdsApiClient implements AdsClient {
     { path, mediaType, id, collection: entity }: { path: string; mediaType: string; id: string; collection: string },
     filters: Record<string, unknown>, signal: AbortSignal, label: string,
     inScope?: (row: Record<string, unknown>) => boolean,
+    maxPages = Infinity,
   ): Promise<unknown[]> {
     const pages: unknown[] = [];
     const ids = new Set<string>();
@@ -499,6 +531,7 @@ export class AdsApiClient implements AdsClient {
     let nextToken: string | undefined;
     let total: number | undefined;
     do {
+      if (pages.length >= maxPages) throw new Error('Ads list exceeds page limit.');
       const page = await this.request<Record<string, unknown> | null>({
         method: 'POST',
         path,
@@ -512,6 +545,7 @@ export class AdsApiClient implements AdsClient {
       });
       const rows = page?.[entity];
       if (!page || !Array.isArray(rows)) throw new Error(`Ads ${label} response is missing its ${entity} list.`);
+      if (rows.length > maxPages * LIST_PAGE_SIZE - ids.size) throw new Error('Ads list exceeds row limit.');
       for (const row of rows) {
         const identifier: unknown = row?.[id];
         if (typeof identifier !== 'string' || !identifier.trim() || ids.has(identifier)) {

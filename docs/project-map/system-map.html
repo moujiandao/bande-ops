@@ -171,7 +171,7 @@
 </tr>
 <tr>
 <td>Ads mirrors</td>
-<td>ads_campaigns and ads_campaign_metrics are read by /ads. Metrics can be populated by fake-client sync; real metrics fetch is unavailable.</td>
+<td><code>/ads</code> reads <code>ads_campaigns</code> and <code>ads_campaign_metrics</code>. <code>/ads/targeting</code> loads configured completed Sponsored Products Targeting reports and current target settings on request. Operators preview bids in the browser. <a class="ref" href="../../app/(app)/ads/targeting/action.ts"><code>action.ts::loadTargets</code></a></td>
 <td>
 <a class="ref" href="../../lib/ads/sync.ts">
 <code>lib/ads/sync.ts::syncCampaignMetrics</code>

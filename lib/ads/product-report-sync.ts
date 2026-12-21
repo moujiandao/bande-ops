@@ -4,7 +4,7 @@ import { readProductReport } from './product-report-snapshot';
 import { DEFAULT_MARKETPLACE } from './types';
 
 const DAY_MS = 86_400_000;
-const REPORT_TIMEZONE = 'America/Los_Angeles';
+export const REPORT_TIMEZONE = 'America/Los_Angeles';
 const PACIFIC_OFFSET = new Intl.DateTimeFormat('en-US', { timeZone: REPORT_TIMEZONE, timeZoneName: 'longOffset' });
 
 export function configuredProductReport(): ExpectedProductReport | null {
