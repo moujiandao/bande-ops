@@ -191,6 +191,18 @@
 </td>
 </tr>
 <tr>
+<td>Product R&amp;D board</td>
+<td>Owners and staff open <code>/rnd</code> to manage product ideas. The authenticated server action calls <code>change_rnd_card</code> to save the change in local Postgres. The database checks the caller’s profile, applies ordering changes in a transaction, and returns the refreshed board through the app.</td>
+<td>
+<a class="ref" href="../../app/(app)/rnd/actions.ts">
+<code>actions.ts::changeCard</code>
+</a>
+<a class="ref" href="../../supabase/migrations/0048_rnd.sql">
+<code>0048_rnd.sql::change_rnd_card</code>
+</a>
+</td>
+</tr>
+<tr>
 <td>Sync control & evidence</td>
 <td>source_sync_runs / source_sync_state record stock and velocity source health. SVD uses sync_refresh_locks. Shipment evidence has its own leases and batches.</td>
 <td>

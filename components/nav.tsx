@@ -35,8 +35,8 @@ const modules: NavItem[] = [
   { label: "Supplier Reorder", href: "/reorder" },
   { label: "Analytics", href: "/analytics" },
   { label: "Ads", href: "/ads" },
+  { label: "Product R&D", href: "/rnd" },
   { label: "Launch", soon: true },
-  { label: "Research", soon: true },
 ];
 
 // Cross-Module workspace config (e.g. replenishment settings — the operational

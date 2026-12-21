@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026-12-21] Product R&D board (unreleased)
+
+### Added
+- Manage product ideas across four stages with persistent ordering, archiving, and restoration.
+
 ## [2026-09-29] SKU copy button
 
 ### Added
