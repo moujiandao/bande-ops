@@ -108,3 +108,28 @@ it("keeps a rename draft when an adjacent move refreshes the card version", asyn
     vi.unstubAllGlobals();
   }
 });
+
+it('shows the current lane briefing badges using the saved content clock', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const card = { id: '1', title: 'Widget', swimlane: 'ideas' as const, is_archived: false,
+    updated_at: '2026-12-21T00:00:02Z', content_updated_at: '2026-12-21T00:00:01Z',
+    summary: { short_summary: 'Widget viability brief', summary_markdown: 'Details', model: 'deepseek-flash',
+      source_updated_at: '2026-12-21T00:00:00Z', generated_at: '2026-12-21T00:00:00Z',
+      checklist_json: [{ key: 'target', status: 'covered' as const, detail: 'Saved' },
+        { key: 'competitors', status: 'missing' as const, detail: 'Absent' }] } };
+  try {
+    await act(() => root.render(<Board cards={[card]} />));
+    expect(container.textContent).toContain('Widget viability brief');
+    expect(container.textContent).toContain('Missing 1');
+    expect(container.textContent).toContain('Stale');
+    await act(() => root.render(<Board cards={[{ ...card, content_updated_at: card.summary.source_updated_at }]} />));
+    expect(container.textContent).not.toContain('Stale');
+  } finally {
+    await act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

@@ -11,6 +11,8 @@ export type Card = {
   swimlane: Lane;
   is_archived: boolean;
   updated_at: string;
+  content_updated_at?: string | null;
+  summary?: Pick<import('./summary').CardSummary, 'short_summary' | 'checklist_json' | 'source_updated_at'> | null;
 };
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;

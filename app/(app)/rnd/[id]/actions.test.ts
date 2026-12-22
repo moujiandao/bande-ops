@@ -34,6 +34,7 @@ it('saves canonical image references with the content version and actor', async 
     p_actor: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', p_content_json: content,
   }));
   expect(revalidatePath).toHaveBeenCalledWith(`/rnd/${cardId}`);
+  expect(revalidatePath).toHaveBeenCalledWith('/rnd');
 });
 
 it('reports a shared editing conflict without claiming a save', async () => {

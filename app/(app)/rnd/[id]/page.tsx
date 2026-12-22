@@ -5,13 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { validCardId } from '@/lib/rnd/content';
 import { lanes, type Lane } from '@/lib/rnd/board';
 import { Editor } from './editor';
-
-const hints: Record<Lane, string[]> = {
-  ideas: ['Target product / niche', 'Competitor references (links or screenshots)', 'Differentiation or improvement angle', 'Rough demand signal', 'Obvious risks or IP/compliance blockers'],
-  supplier: ['Supplier name / contact', 'Unit cost + MOQ', 'Freight / landed cost estimate', 'Target retail price & rough ROI', 'Sample / quality feedback (notes or photos)'],
-  production: ['PO / order quantity', 'Deposit / payment status', 'Estimated delivery date (EDD) + shipping method', 'Packaging / barcode / FNSKU readiness', 'Open production issues'],
-  launched: ['Launch date', 'Final landed unit cost', 'Initial live notes / issues to watch', 'Next iteration ideas'],
-};
+import { summaryRubric, type CardSummary } from '@/lib/rnd/summary';
 
 export default async function CardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -29,13 +23,17 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
     if (data?.signedUrl) previews[image.id] = data.signedUrl;
   }
   const lane = card.swimlane as Lane;
+  const { data: summary, error: summaryError } = await client.from('rnd_card_summaries')
+    .select('short_summary,summary_markdown,checklist_json,model,source_updated_at,generated_at')
+    .eq('card_id', id).eq('swimlane', lane).maybeSingle();
+  if (summaryError) return <p role="alert">Could not load the card summary. Reload to try again.</p>;
   return <div className="mx-auto max-w-4xl space-y-5">
     <Link href="/rnd" className="text-sm underline">← Product R&amp;D board</Link>
     <div><p className="text-sm text-muted">{lanes[lane]}</p><h1 className="text-2xl font-semibold">{card.title}</h1></div>
     <aside className="rounded-lg border border-border bg-panel-muted p-4 text-sm">
       <h2 className="font-semibold">Useful details for this stage</h2>
-      <ul className="mt-2 list-disc pl-5">{hints[lane].map(hint => <li key={hint}>{hint}</li>)}</ul>
+      <ul className="mt-2 list-disc pl-5">{summaryRubric[lane].map(hint => <li key={hint.key}>{hint.label}</li>)}</ul>
     </aside>
-    <Editor cardId={id} initial={card.content_json ?? { type: 'doc', content: [{ type: 'paragraph', content: [] }] }} version={card.content_updated_at} previews={previews} />
+    <Editor cardId={id} lane={lane} summary={summary as CardSummary | null} initial={card.content_json ?? { type: 'doc', content: [{ type: 'paragraph', content: [] }] }} version={card.content_updated_at} previews={previews} />
   </div>;
 }

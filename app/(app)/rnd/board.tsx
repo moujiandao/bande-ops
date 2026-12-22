@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { lanes, type Card } from "@/lib/rnd/board";
 import { changeCard } from "./actions";
+import { missingCount, summaryIsStale } from '@/lib/rnd/summary';
 
 const field = "min-w-0 rounded-md border border-border-strong bg-panel px-2 py-2 text-sm";
 const button = "rounded-md border border-border-strong bg-panel px-2 py-1.5 text-xs font-medium hover:bg-panel-muted disabled:opacity-40";
@@ -75,6 +76,11 @@ function BoardCard({ card, previous, next }: { card: Card; previous?: Card; next
                 <p className="mt-1 text-xs text-muted">
                   Updated <time dateTime={card.updated_at}>{new Date(card.updated_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time>
                 </p>
+                {card.summary && <div className="mt-2 space-y-1 text-xs">
+                  <p className="line-clamp-2 wrap-anywhere">{card.summary.short_summary}</p>
+                  <div className="flex flex-wrap gap-2 text-muted"><span>Missing {missingCount(card.summary)}</span>
+                    {summaryIsStale(card.summary, card.content_updated_at ?? null) && <span>Stale</span>}</div>
+                </div>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <Link className={button} href={`/rnd/${card.id}`}>Open</Link>

@@ -24,5 +24,6 @@ export async function saveContent(cardId: string, expectedUpdate: string | null,
   });
   if (error) return { error: error.code === 'P0002' ? 'This card changed in another session. Copy your draft, reload, and apply your changes again.' : 'Could not save the document.' };
   revalidatePath(`/rnd/${cardId}`);
+  revalidatePath('/rnd');
   return { version: data as string };
 }
