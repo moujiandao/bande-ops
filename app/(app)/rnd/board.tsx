@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { lanes, type Card } from "@/lib/rnd/board";
 import { changeCard } from "./actions";
@@ -42,7 +43,7 @@ function useCardChange() {
   const feedback = (
     <>
       <span role="status" className="text-xs text-muted">{pending && "Saving…"}</span>
-      {error && <p role="alert" className="text-sm">{error} <a className="underline" href="/rnd">Reload board</a></p>}
+      {error && <p role="alert" className="text-sm">{error} <Link className="underline" href="/rnd">Reload board</Link></p>}
     </>
   );
   return { submit, pending, feedback };
@@ -70,12 +71,13 @@ function BoardCard({ card, previous, next }: { card: Card; previous?: Card; next
           ) : (
             <>
               <div>
-                <h3 className="text-sm font-semibold wrap-anywhere">{card.title}</h3>
+                <h3 className="text-sm font-semibold wrap-anywhere"><Link href={`/rnd/${card.id}`} className="hover:underline">{card.title}</Link></h3>
                 <p className="mt-1 text-xs text-muted">
                   Updated <time dateTime={card.updated_at}>{new Date(card.updated_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time>
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
+                <Link className={button} href={`/rnd/${card.id}`}>Open</Link>
                 <button type="button" className={button} onClick={() => setEditingVersion(card.updated_at)}>Rename</button>
                 {!archived && (
                   <>
