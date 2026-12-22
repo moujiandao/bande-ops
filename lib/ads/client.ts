@@ -1,3 +1,5 @@
+import { isUsTargetBid, type Choice } from './bid-choice';
+import { indexedReceipts } from './target-bids';
 import { assertTargetReports, currentTargets, normalizeTargetReport, type TargetLists } from './target-source';
 import { REPORT_TIMEZONE } from './product-report-sync';
 import 'server-only';
@@ -478,6 +480,38 @@ export class AdsApiClient implements AdsClient {
       const file = await downloadTargetReport(metadata, report, signal);
       history.push(normalizeTargetReport(report, file.rows, file.generatedAt));
     }
+    return { history, targets: await this.listCurrentTargets(signal), observedAt: new Date().toISOString() };
+  }
+
+  async readCurrentTargets(expected: CaptureAccount) {
+    const signal = AbortSignal.timeout(90_000);
+    await this.verifyCaptureAccount(expected, signal);
+    return this.listCurrentTargets(signal);
+  }
+
+  // One PUT per positive resource. Never enter request()'s retry loop.
+  async putBids(expected: CaptureAccount, rows: Choice[], signal: AbortSignal) {
+    const config = this.getConfig();
+    if (process.env.ADS_TARGET_BID_WRITES !== 'true' || expected.source !== 'production' ||
+        config.useSandbox || config.profileId !== expected.profileId) throw Error('Bid writes disabled');
+    if (!rows.length || rows.some(row => !isUsTargetBid(row.after))) throw Error('Invalid US target bid');
+    const keyword = rows[0].kind === 'Keyword';
+    const { collection, id, path, mediaType } = TARGET_LISTS[keyword ? 0 : 1];
+    const ids = rows.map(row => row.key.split(':')[2]);
+    const body = rows.map((row, i) => ({ [id]: ids[i], bid: row.after / 100 }));
+    const token = await this.getAccessToken(signal);
+    signal.throwIfAborted();
+    const response = await fetch(buildUrl(config.host, path.replace('/list', '')), {
+      method: 'PUT', signal, redirect: 'error', cache: 'no-store',
+      headers: { authorization: 'Bearer ' + token, 'Amazon-Advertising-API-ClientId': config.clientId,
+        'Amazon-Advertising-API-Scope': config.profileId, accept: mediaType, 'content-type': mediaType, 'user-agent': USER_AGENT },
+      body: JSON.stringify({ [collection]: body }),
+    });
+    if (response.status !== 207) throw Error('Unconfirmed bid update');
+    return indexedReceipts(await response.json(), collection, id, ids);
+  }
+
+  private async listCurrentTargets(signal: AbortSignal) {
     const filters = { stateFilter: { include: ['ENABLED', 'PAUSED'] } };
     const lists = { campaigns: [], adGroups: [], keywords: [], targetingClauses: [] } as TargetLists;
     for (const definition of [
@@ -488,7 +522,7 @@ export class AdsApiClient implements AdsClient {
       const pages = await this.readAdEntityPages(definition, filters, signal, 'target review', undefined, 50);
       lists[definition.collection] = pages.flatMap(page => (page as TargetLists)[definition.collection]);
     }
-    return { history, targets: currentTargets(lists), observedAt: new Date().toISOString() };
+    return currentTargets(lists);
   }
 
   async readTargetEvidencePages(expected: CaptureAccount, groups: readonly TargetEvidenceGroup[]) {

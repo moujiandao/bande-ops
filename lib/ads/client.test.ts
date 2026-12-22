@@ -184,3 +184,29 @@ describe('AdsApiClient', () => {
     expect(delays).toEqual([2000]);
   });
 });
+
+it.each([
+  ['Automatic', 'targets', 'targetingClauses', 'targetId', 'TargetingClause'],
+  ['Keyword', 'keywords', 'keywords', 'keywordId', 'Keyword'],
+] as const)('sends one scoped %s PUT without retrying transport loss', async (kind, path, collection, id, media) => {
+  const account = { source: 'production' as const, profileId: '123456789', sellerAccountId: 'seller' };
+  const client = new AdsApiClient();
+  vi.mocked(getAdsConfig).mockReturnValueOnce({ ...getAdsConfig(), host: 'advertising-api.amazon.com', useSandbox: false });
+  const fetch = vi.fn().mockResolvedValueOnce(tokenResponse()).mockRejectedValue(Error('lost'));
+  vi.stubGlobal('fetch', fetch);
+  const signal = AbortSignal.timeout(5000);
+  const rows = [{ kind, key: '1:10:100', before: 95, after: 62, inherited: kind === 'Automatic' }];
+  try {
+    vi.stubEnv('ADS_TARGET_BID_WRITES', undefined);
+    await expect(client.putBids(account, rows, signal)).rejects.toThrow('disabled');
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubEnv('ADS_TARGET_BID_WRITES', 'true');
+    await expect(client.putBids(account, rows, signal)).rejects.toThrow('lost');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1]).toEqual(['https://advertising-api.amazon.com/sp/' + path, expect.objectContaining({
+      signal, redirect: 'error', method: 'PUT', headers: expect.objectContaining({
+        'Amazon-Advertising-API-Scope': account.profileId, 'content-type': 'application/vnd.sp' + media + '.v3+json',
+      }), body: JSON.stringify({ [collection]: [{ [id]: '100', bid: 0.62 }] }),
+    })]);
+  } finally { vi.unstubAllEnvs(); }
+});

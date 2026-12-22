@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import type { TargetReview } from '@/lib/ads/target-review';
-import { loadTargets } from './action';
+import { bidChoice, isUsTargetBid } from '@/lib/ads/bid-choice';
+import { applyBids, heldBids, loadTargets, reconcileBids } from './action';
 
 type Row = TargetReview['rows'][number];
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -47,17 +48,43 @@ function ReviewTable({ rows, toggle, selected }: {
   </div>;
 }
 
-export function TargetTable() {
-  const [review, setReview] = useState<TargetReview | null>();
+export function TargetTable({ owner = false }: { owner?: boolean }) {
+  const [holds, setHolds] = useState<Awaited<ReturnType<typeof heldBids>>>([]);
+  const [results, setResults] = useState<Awaited<ReturnType<typeof applyBids>>>([]);
+  const [warning, setWarning] = useState('');
+  async function refreshHolds() {
+    if (owner) setHolds(await heldBids());
+  }
+  async function submit(reconcile?: string) {
+    if (!reconcile && (!review?.batch || !window.confirm('Apply these ' + preview.length + ' target bids exactly as previewed?'))) return;
+    setPending(true);
+    setResults([]);
+    setWarning('');
+    setReview(undefined);
+    setSelected(new Set());
+    try {
+      setResults(reconcile ? await reconcileBids(reconcile) : await applyBids(review!.batch!, preview.map(bidChoice)));
+    } catch {
+      setWarning('Could not verify this batch. Check holds and reload current bids before taking further action.');
+    } finally {
+      await refreshHolds().catch(() => setWarning('Cannot verify holds. Check again before applying bids.'));
+      setPending(false);
+    }
+  }
+  const [review, setReview] = useState<Awaited<ReturnType<typeof loadTargets>>>();
   const [pending, setPending] = useState(false);
   const [selected, setSelected] = useState(new Set<string>());
   const preview = review?.rows.filter(row => selected.has(row.key)) ?? [];
+  const invalidBid = preview.some(row => !isUsTargetBid(bidChoice(row).after));
 
   async function load(extended: boolean) {
     setPending(true);
     setSelected(new Set());
     setReview(undefined);
     try {
+      setWarning('');
+      setResults([]);
+      await refreshHolds();
       setReview(await loadTargets(extended));
     } catch {
       setReview(null);
@@ -79,11 +106,20 @@ export function TargetTable() {
         {pending ? 'Loading…' : review ? 'Reload three months' : 'Load targets'}
       </button>
       {review?.earlier && review.start !== review.earlier &&
-        <button className={button} onClick={() => load(true)}>Include history from {review.earlier}</button>}
+        <button className={button} disabled={pending} onClick={() => load(true)}>Include history from {review.earlier}</button>}
       <span className="text-muted">{review?.earlier && review.start === review.earlier
         ? 'Earlier reported history through the three-day cutoff, Pacific time.'
         : 'Three calendar months ending three days ago, Pacific time.'}</span>
     </div>
+    {owner && <button className={button} disabled={pending} onClick={async () => {
+      setPending(true);
+      setWarning('');
+      try { await refreshHolds(); } catch { setWarning('Cannot verify holds.'); } finally { setPending(false); }
+    }}>Check unresolved bids</button>}
+    {warning && <p role="alert">{warning}</p>}
+    {results.map(r => <p key={r.key}>{r.kind} {r.key} · {money(r.before)} to {money(r.after)} · {r.status} · Current {money(r.actual)}{r.inheritedNow && ' (inherited)'}</p>)}
+    {holds.map(h => <p key={h.choice.key}>On hold · {h.choice.kind} {h.choice.key} · {money(h.choice.before)} to {money(h.choice.after)} · {h.result ? 'Unknown outcome' : 'In progress or interrupted'}. Recheck after {new Date(Date.parse(h.claimed) + 300_000).toLocaleTimeString()}{' '}
+      <button className={button} disabled={pending} onClick={() => submit(h.batch)}>Reconcile batch (read only)</button></p>)}
     {review === null && <p role="alert">Target review unavailable. Check the Ads profile, current lists and configured completed reports.</p>}
     {review && <>
       <section className="space-y-1 rounded-lg border border-border bg-panel p-4">
@@ -101,6 +137,13 @@ export function TargetTable() {
         <h2 className="text-lg font-semibold">Bid preview ({preview.length})</h2>
         <button className="underline" onClick={() => setSelected(new Set())}>Clear selection</button>
         <ReviewTable rows={preview} selected={selected} />
+        {owner && review.batch && <>
+          <p>Inherited bids become explicit bids on the selected targets. Ad group defaults stay unchanged.</p>
+          {invalidBid &&
+            <p role="alert">Deselect targets with proposed bids outside the US range of $0.02 to $1,000.</p>}
+          <button className={button} disabled={pending || preview.length > 100 || invalidBid || holds.some(h => selected.has(h.choice.key))}
+            onClick={() => submit()}>Confirm and apply {preview.length} bids (max 100)</button>
+        </>}
       </section>}
       {review.rows.length ? <ReviewTable rows={review.rows} selected={selected} toggle={toggle} />
         : <p role="status">No targets available for this period.</p>}
