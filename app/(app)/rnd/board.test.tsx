@@ -6,6 +6,14 @@ import { Board } from "./board";
 import { changeCard } from "./actions";
 
 vi.mock("./actions", () => ({ changeCard: vi.fn().mockResolvedValue(null) }));
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+function dragEvent(type: string, transfer: DataTransfer) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: transfer });
+  return event;
+}
 
 it("keeps the archive separate and submits the visible neighbor for an adjacent swap", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -127,6 +135,88 @@ it('shows the current lane briefing badges using the saved content clock', async
     expect(container.textContent).toContain('Stale');
     await act(() => root.render(<Board cards={[{ ...card, content_updated_at: card.summary.source_updated_at }]} />));
     expect(container.textContent).not.toContain('Stale');
+  } finally {
+    await act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  { from: "ideas" as const, to: "launched" as const },
+  { from: "launched" as const, to: "supplier" as const },
+])("drags a card from $from to $to using the versioned move action", async ({ from, to }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let finish!: (value: string | null) => void;
+  vi.mocked(changeCard).mockReset().mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  refresh.mockClear();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const card = { id: "1", title: "Idea", swimlane: from, is_archived: false,
+    updated_at: "2026-12-01T00:00:00Z" };
+  const transfer = { setData: vi.fn(), getData: vi.fn().mockReturnValue(card.id),
+    effectAllowed: "", dropEffect: "" } as unknown as DataTransfer;
+  try {
+    await act(() => root.render(<Board cards={[card]} />));
+    const source = container.querySelector("li")!;
+    const destination = [...container.querySelectorAll("section")].find(
+      section => section.querySelector("h2")?.textContent?.includes(
+        { ideas: "Product Ideas", supplier: "Working with Supplier",
+          production: "In Production", launched: "Launched" }[to]))!;
+    expect(source.draggable).toBe(true);
+    await act(() => { source.dispatchEvent(dragEvent("dragstart", transfer)); });
+    expect(transfer.setData).toHaveBeenCalledWith("text/plain", card.id);
+    await act(() => { destination.dispatchEvent(dragEvent("dragover", transfer)); });
+    expect(destination.className).toContain("ring-2");
+    await act(() => { destination.dispatchEvent(dragEvent("drop", transfer)); });
+    expect(destination.querySelector("h3")?.textContent).toBe("Idea");
+    expect([...container.querySelectorAll('[role="status"]')].map(status => status.textContent))
+      .toContain("Moving card…");
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => { finish(null); });
+    expect(destination.querySelector('a[href="/rnd/1"]')).not.toBeNull();
+    expect(destination.querySelector('button[value="move"]')).not.toBeNull();
+    expect(Object.fromEntries(vi.mocked(changeCard).mock.calls.at(-1)![0])).toMatchObject({
+      operation: "move", id: card.id, updated_at: card.updated_at, destination: to,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    await act(() => root.render(<Board cards={[{ ...card, swimlane: to,
+      updated_at: "2026-12-02T00:00:00Z" }]} />));
+    expect(destination.querySelector("h3")?.textContent).toBe("Idea");
+  } finally {
+    await act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(["conflict", "failure"])("shows a %s drag and returns the card to the refreshed saved lane", async (outcome) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(changeCard).mockReset();
+  if (outcome === "conflict") vi.mocked(changeCard).mockResolvedValue("The board changed. Reload before trying again.");
+  else vi.mocked(changeCard).mockRejectedValue(new Error("offline"));
+  refresh.mockClear();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const card = { id: "1", title: "Idea", swimlane: "ideas" as const,
+    is_archived: false, updated_at: "2026-12-01T00:00:00Z" };
+  const transfer = { setData: vi.fn(), getData: vi.fn().mockReturnValue(card.id),
+    effectAllowed: "", dropEffect: "" } as unknown as DataTransfer;
+  try {
+    await act(() => root.render(<Board cards={[card]} />));
+    await act(() => { container.querySelector("li")!.dispatchEvent(dragEvent("dragstart", transfer)); });
+    const destination = container.querySelectorAll("section")[2];
+    await act(async () => { destination.dispatchEvent(dragEvent("drop", transfer)); });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      outcome === "conflict" ? "board changed" : "Could not confirm the move");
+    expect(container.querySelectorAll("section")[0].querySelector("h3")?.textContent).toBe("Idea");
+    expect(destination.querySelector("h3")).toBeNull();
+    expect(refresh).toHaveBeenCalledOnce();
+    await act(() => root.render(<Board cards={[{ ...card, swimlane: "supplier",
+      updated_at: "2026-12-02T00:00:00Z" }]} />));
+    expect(container.querySelectorAll("section")[1].querySelector("h3")?.textContent).toBe("Idea");
   } finally {
     await act(() => root.unmount());
     container.remove();

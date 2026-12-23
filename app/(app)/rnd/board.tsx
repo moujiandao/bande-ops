@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition, type FormEvent } from "react";
-import { lanes, type Card } from "@/lib/rnd/board";
+import { useState, useTransition, type DragEvent, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { lanes, type Card, type Lane } from "@/lib/rnd/board";
 import { changeCard } from "./actions";
 import { missingCount, summaryIsStale } from '@/lib/rnd/summary';
 
@@ -50,12 +51,18 @@ function useCardChange() {
   return { submit, pending, feedback };
 }
 
-function BoardCard({ card, previous, next }: { card: Card; previous?: Card; next?: Card }) {
+function BoardCard({ card, previous, next, onDragStart, onDragEnd, dragDisabled }: {
+  card: Card; previous?: Card; next?: Card;
+  onDragStart?: (event: DragEvent<HTMLLIElement>, card: Card) => void;
+  onDragEnd?: () => void; dragDisabled?: boolean;
+}) {
   const [editingVersion, setEditingVersion] = useState<string | null>(null);
   const { submit, pending, feedback } = useCardChange();
   const archived = card.is_archived;
   return (
-    <li className="min-w-0 rounded-lg border border-border bg-panel p-3 shadow-sm">
+    <li className="min-w-0 rounded-lg border border-border bg-panel p-3 shadow-sm"
+      draggable={!archived && !dragDisabled}
+      onDragStart={(event) => onDragStart?.(event, card)} onDragEnd={onDragEnd}>
       <form aria-label={card.title} onSubmit={(event) => {
         const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
         const target = editingVersion ? { ...card, updated_at: editingVersion } : card;
@@ -118,7 +125,60 @@ const grid = "grid gap-4 sm:grid-cols-2 xl:grid-cols-4";
 
 export function Board({ cards }: { cards: Card[] }) {
   const { submit, pending, feedback } = useCardChange();
+  const router = useRouter();
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [overLane, setOverLane] = useState<Lane | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [optimistic, setOptimistic] = useState<{
+    id: string; destination: Lane; version: string;
+  } | null>(null);
+  const visibleCards = cards.map((card) =>
+    optimistic?.id === card.id && optimistic.version === card.updated_at
+      ? { ...card, swimlane: optimistic.destination } : card);
   const archived = cards.filter((card) => card.is_archived);
+
+  function startDrag(event: DragEvent<HTMLLIElement>, card: Card) {
+    if (movingId || pending || card.is_archived) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.setData("text/plain", card.id);
+    event.dataTransfer.effectAllowed = "move";
+    setDraggingId(card.id);
+    setMoveError(null);
+  }
+
+  async function drop(event: DragEvent<HTMLElement>, destination: Lane) {
+    event.preventDefault();
+    setOverLane(null);
+    const id = event.dataTransfer.getData("text/plain");
+    const card = cards.find((item) => item.id === id && !item.is_archived);
+    if (!card || id !== draggingId || movingId || card.swimlane === destination) return;
+    setDraggingId(null);
+    setMovingId(id);
+    setMoveError(null);
+    setOptimistic({ id, destination, version: card.updated_at });
+    const form = new FormData();
+    form.set("operation", "move");
+    form.set("id", id);
+    form.set("updated_at", card.updated_at);
+    form.set("destination", destination);
+    try {
+      const message = await changeCard(form);
+      if (message) {
+        setOptimistic(null);
+        setMoveError(message);
+      }
+    } catch {
+      setOptimistic(null);
+      setMoveError("Could not confirm the move. Reload before trying again.");
+    } finally {
+      setMovingId(null);
+      router.refresh();
+    }
+  }
+
   return (
     <>
       <form onSubmit={(event) => submit(event)}>
@@ -129,11 +189,26 @@ export function Board({ cards }: { cards: Card[] }) {
           {feedback}
         </fieldset>
       </form>
+      {movingId && <p role="status" className="text-sm text-muted">Moving card…</p>}
+      {moveError && <p role="alert" className="text-sm">{moveError} <Link className="underline" href="/rnd">Reload board</Link></p>}
       <div className={grid}>
         {Object.entries(lanes).map(([id, label]) => {
-          const active = cards.filter((card) => !card.is_archived && card.swimlane === id);
+          const destination = id as Lane;
+          const active = visibleCards.filter((card) => !card.is_archived && card.swimlane === id);
           return (
-            <section key={id} className="min-w-0 rounded-panel bg-panel-muted p-3">
+            <section key={id} className={`min-w-0 rounded-panel bg-panel-muted p-3 ${overLane === id ? "ring-2 ring-accent-strong" : ""}`}
+              onDragOver={(event) => {
+                const source = cards.find((card) => card.id === draggingId);
+                if (source && !movingId && source.swimlane !== destination) {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  setOverLane(destination);
+                }
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node)) setOverLane(null);
+              }}
+              onDrop={(event) => void drop(event, destination)}>
               <h2 className="mb-3 flex items-center justify-between gap-2 text-sm font-semibold">
                 {label}<span className="rounded-full bg-panel px-2 py-0.5 text-xs text-muted">{active.length}</span>
               </h2>
@@ -144,7 +219,9 @@ export function Board({ cards }: { cards: Card[] }) {
               )}
               <ol className="space-y-3">
                 {active.map((card, i) => (
-                  <BoardCard key={card.id} card={card} previous={active[i-1]} next={active[i+1]} />
+                  <BoardCard key={card.id} card={card} previous={active[i-1]} next={active[i+1]}
+                    dragDisabled={!!movingId || pending || (optimistic?.id === card.id && optimistic.version === card.updated_at)} onDragStart={startDrag}
+                    onDragEnd={() => { setDraggingId(null); setOverLane(null); }} />
                 ))}
               </ol>
             </section>
