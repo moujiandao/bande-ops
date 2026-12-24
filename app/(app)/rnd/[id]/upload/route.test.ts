@@ -49,3 +49,12 @@ it('rejects an oversized upload before parsing the multipart body', async () => 
   expect(response.status).toBe(413);
   expect(parse).not.toHaveBeenCalled();
 });
+
+it('blocks image writes for a linked scratchpad before storage upload', async () => {
+  boardAccess.mockResolvedValue({ from: () => ({ select: () => ({ eq: () => ({
+    maybeSingle: async () => ({ data: { id: cardId, google_doc_id: 'abcdefghijklmnopqrstuvwxyz123456' }, error: null }),
+  }) }) }) });
+  const bytes = new Uint8Array([...Array.from([137,80,78,71,13,10,26,10]), ...Array(8).fill(0), ...[73,69,78,68,174,66,96,130]]);
+  expect((await POST(request(bytes), { params: Promise.resolve({ id: cardId }) })).status).toBe(409);
+  expect(upload).not.toHaveBeenCalled();
+});

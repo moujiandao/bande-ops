@@ -71,3 +71,13 @@ it('preserves successful summaries on malformed output or a stale write', async 
   expect((await summarizeSavedCard(cardId, vi.fn().mockResolvedValue(result))).error).toMatch(/changed/);
   expect(revalidatePath).not.toHaveBeenCalled();
 });
+
+it('never sends a linked card scratchpad to the model', async () => {
+  boardAccess.mockResolvedValue({ from: () => ({ select: () => ({ eq: () => ({
+    maybeSingle: async () => ({ data: { ...card, google_doc_id: 'abcdefghijklmnopqrstuvwxyz123456' }, error: null }),
+  }) }) }) });
+  const model = vi.fn();
+  expect((await summarizeSavedCard(cardId, model)).error).toMatch(/Linked Google Docs/);
+  expect(model).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});

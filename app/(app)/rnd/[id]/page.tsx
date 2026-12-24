@@ -12,7 +12,7 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
   if (!validCardId(id)) notFound();
   const client = await boardAccess();
   if (typeof client === 'string') return <p role="alert">{client}</p>;
-  const { data: card, error } = await client.from('rnd_cards').select('id,title,swimlane,content_json,content_updated_at').eq('id', id).maybeSingle();
+  const { data: card, error } = await client.from('rnd_cards').select('id,title,swimlane,content_json,content_updated_at,updated_at,google_doc_id,source_generation').eq('id', id).maybeSingle();
   if (error || !card) notFound();
   const { data: images, error: imageError } = await client.from('rnd_card_images').select('id,storage_path').eq('card_id', id);
   if (imageError || !images) return <p role="alert">Could not load card images. Reload to try again.</p>;
@@ -25,7 +25,7 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
   const lane = card.swimlane as Lane;
   const { data: summary, error: summaryError } = await client.from('rnd_card_summaries')
     .select('short_summary,summary_markdown,checklist_json,model,source_updated_at,generated_at')
-    .eq('card_id', id).eq('swimlane', lane).maybeSingle();
+    .eq('card_id', id).eq('swimlane', lane).eq('source_generation', card.source_generation).maybeSingle();
   if (summaryError) return <p role="alert">Could not load the card summary. Reload to try again.</p>;
   return <div className="mx-auto max-w-4xl space-y-5">
     <Link href="/rnd" className="text-sm underline">← Product R&amp;D board</Link>
@@ -34,6 +34,6 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
       <h2 className="font-semibold">Useful details for this stage</h2>
       <ul className="mt-2 list-disc pl-5">{summaryRubric[lane].map(hint => <li key={hint.key}>{hint.label}</li>)}</ul>
     </aside>
-    <Editor cardId={id} lane={lane} summary={summary as CardSummary | null} initial={card.content_json ?? { type: 'doc', content: [{ type: 'paragraph', content: [] }] }} version={card.content_updated_at} previews={previews} />
+    <Editor cardId={id} lane={lane} summary={summary as CardSummary | null} initial={card.content_json ?? { type: 'doc', content: [{ type: 'paragraph', content: [] }] }} version={card.content_updated_at} previews={previews} docId={card.google_doc_id} cardVersion={card.updated_at} />
   </div>;
 }

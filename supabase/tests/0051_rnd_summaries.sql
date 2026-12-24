@@ -1,4 +1,4 @@
--- Run on a disposable database after migration 0051.
+-- Run on a disposable database after migration 0052.
 \set ON_ERROR_STOP on
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -15,28 +15,28 @@ select updated_at as board_version, content_updated_at as content_version
 from public.rnd_cards where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' \gset
 
 select ok(not has_function_privilege('authenticated',
-  'public.save_rnd_summary(uuid,uuid,text,timestamptz,timestamptz,bigint,text,text,jsonb,text)',
+  'public.save_rnd_summary(uuid,uuid,text,timestamptz,timestamptz,bigint,bigint,text,text,jsonb,text)',
   'execute'), 'browser client cannot write summaries');
 select ok(not has_function_privilege('authenticated',
-  'public.begin_rnd_summary(uuid,uuid,text,timestamptz,timestamptz)',
+  'public.begin_rnd_summary(uuid,uuid,text,timestamptz,timestamptz,bigint)',
   'execute'), 'browser client cannot reserve request order');
 
 select public.begin_rnd_summary('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', :'content_version', :'board_version') as first_order \gset
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', :'content_version', :'board_version', 0) as first_order \gset
 select public.begin_rnd_summary('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', :'content_version', :'board_version') as second_order \gset
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', :'content_version', :'board_version', 0) as second_order \gset
 insert into public.rnd_card_summaries
   (card_id,swimlane,short_summary,summary_markdown,checklist_json,model,source_updated_at)
 values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','supplier','Earlier supplier brief',
   'Supplier details','[]','deepseek-flash',:'content_version');
 select lives_ok(format($$select public.save_rnd_summary(
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', %L, %L, %s,
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', %L, %L, 0, %s,
   'Newer','Newer details',jsonb_build_array(1,2,3,4,5),'deepseek-flash')$$,
   :'content_version', :'board_version', :'second_order'), 'newer request saves');
 select throws_ok(format($$select public.save_rnd_summary(
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', %L, %L, %s,
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','ideas', %L, %L, 0, %s,
   'Older','Older details',jsonb_build_array(1,2,3,4,5),'deepseek-flash')$$,
   :'content_version', :'board_version', :'first_order'), 'P0002', null,
   'older response cannot replace newer one');
@@ -45,7 +45,7 @@ select is((select short_summary from public.rnd_card_summaries
   'Newer', 'latest summary remains active');
 select throws_ok(format($$select public.save_rnd_summary(
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','supplier', %L, %L, %s,
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc','supplier', %L, %L, 0, %s,
   'Other lane','Other details',jsonb_build_array(1,2,3,4,5),'deepseek-flash')$$,
   :'content_version', :'board_version', :'second_order'), 'P0002', null,
   'wrong lane is rejected');
