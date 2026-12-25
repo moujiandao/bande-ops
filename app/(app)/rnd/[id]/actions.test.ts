@@ -48,3 +48,11 @@ it('rejects a foreign image before the write RPC', async () => {
   expect((await saveContent(cardId, version, invalid)).error).toMatch(/does not belong/);
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it('blocks a linked scratchpad before the content RPC', async () => {
+  boardAccess.mockResolvedValue({ from: () => ({ select: () => ({ eq: () => ({
+    maybeSingle: async () => ({ data: { id: cardId, google_doc_id: 'abcdefghijklmnopqrstuvwxyz123456' }, error: null }),
+  }) }) }) });
+  expect((await saveContent(cardId, version, content)).error).toMatch(/Unlink/);
+  expect(rpc).not.toHaveBeenCalled();
+});

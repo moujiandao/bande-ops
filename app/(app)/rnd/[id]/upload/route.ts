@@ -37,8 +37,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try { file = (await request.formData()).get('file'); }
   catch { return Response.json({ error: 'Invalid upload.' }, { status: 400 }); }
   if (!(file instanceof File) || file.size < 1 || file.size > maxBytes) return Response.json({ error: 'Choose an image up to 4 MiB.' }, { status: 400 });
-  const { data: card, error: cardError } = await client.from('rnd_cards').select('id').eq('id', cardId).maybeSingle();
+  const { data: card, error: cardError } = await client.from('rnd_cards').select('id,google_doc_id').eq('id', cardId).maybeSingle();
   if (cardError || !card) return Response.json({ error: 'Card is unavailable.' }, { status: 404 });
+  if (card.google_doc_id) return Response.json({ error: 'Unlink the Google Doc before editing the scratchpad.' }, { status: 409 });
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length !== file.size || bytes.length > maxBytes) return Response.json({ error: 'Invalid image size.' }, { status: 400 });
   const mime = detectedMime(bytes);
