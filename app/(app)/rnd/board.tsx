@@ -80,6 +80,7 @@ function BoardCard({ card, previous, next, onDragStart, onDragEnd, dragDisabled 
             <>
               <div>
                 <h3 className="text-sm font-semibold wrap-anywhere"><Link href={`/rnd/${card.id}`} className="hover:underline">{card.title}</Link></h3>
+                {card.google_doc_id && <a className="mt-1 block text-xs underline" href={`https://docs.google.com/document/d/${card.google_doc_id}/edit`} target="_blank" rel="noopener noreferrer">Open Google Doc</a>}
                 <p className="mt-1 text-xs text-muted">
                   Updated <time dateTime={card.updated_at}>{new Date(card.updated_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time>
                 </p>

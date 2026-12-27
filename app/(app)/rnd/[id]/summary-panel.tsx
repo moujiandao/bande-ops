@@ -5,14 +5,14 @@ import type { Lane } from '@/lib/rnd/board';
 import { missingCount, summaryIsStale, summaryRubric, type CardSummary } from '@/lib/rnd/summary';
 import { summarizeCard } from './summary-actions';
 
-export function SummaryPanel({ cardId, lane, initial, version, dirty, editorBusy }: {
-  cardId: string; lane: Lane; initial: CardSummary | null; version: string | null; dirty: boolean; editorBusy: boolean;
+export function SummaryPanel({ cardId, lane, initial, version, dirty, editorBusy, linked }: {
+  cardId: string; lane: Lane; initial: CardSummary | null; version: string | null; dirty: boolean; editorBusy: boolean; linked: boolean;
 }) {
   const [summary, setSummary] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function summarize() {
-    if (busy || dirty || editorBusy) return;
+    if (busy || dirty || editorBusy || linked) return;
     setBusy(true);
     setError('');
     try {
@@ -27,11 +27,12 @@ export function SummaryPanel({ cardId, lane, initial, version, dirty, editorBusy
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">Stage briefing</h2>
       <button className="rounded bg-accent-strong px-4 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
-        disabled={busy || dirty || editorBusy || !version} onClick={() => void summarize()}>
+        disabled={busy || dirty || editorBusy || !version || linked} onClick={() => void summarize()}>
         {busy ? 'Summarizing…' : 'Summarize'}
       </button>
     </div>
-    {!version && <p className="text-sm text-muted">Save card details before summarizing.</p>}
+    {linked && <p className="text-sm text-muted">Linked Google Docs cannot be summarized yet.</p>}
+    {!linked && !version && <p className="text-sm text-muted">Save card details before summarizing.</p>}
     {dirty && <p className="text-sm text-muted">Save your changes before summarizing. Only saved details are used.</p>}
     {error && <p role="alert" className="text-sm">{error}</p>}
     {summary ? <>

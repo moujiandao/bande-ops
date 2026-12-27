@@ -29,8 +29,9 @@ export async function summarizeSavedCard(cardId: string, model: SummaryModel = r
   if (!validCardId(cardId)) return { error: 'Invalid card.' };
   const actor = await requireUser();
   const { data: card, error: cardError } = await client.from('rnd_cards')
-    .select('id,title,swimlane,updated_at,content_json,content_updated_at').eq('id', cardId).maybeSingle();
+    .select('id,title,swimlane,updated_at,content_json,content_updated_at,google_doc_id,source_generation').eq('id', cardId).maybeSingle();
   if (cardError || !card || !validLane(card.swimlane)) return { error: 'Card is unavailable.' };
+  if (card.google_doc_id) return { error: 'Linked Google Docs are not available for summarizing yet. Previous summaries are unchanged.' };
   if (!card.content_json || !card.content_updated_at) return { error: 'Save the document before summarizing.' };
   const { data: rows, error: imageError } = await client.from('rnd_card_images')
     .select('id,storage_path,mime_type').eq('card_id', cardId);
@@ -49,6 +50,7 @@ export async function summarizeSavedCard(cardId: string, model: SummaryModel = r
   const { data: requestOrder, error: beginError } = await admin.rpc('begin_rnd_summary', {
     p_actor: actor.id, p_card_id: cardId, p_lane: card.swimlane,
     p_source_updated_at: card.content_updated_at, p_card_updated_at: card.updated_at,
+    p_source_generation: card.source_generation,
   });
   if (beginError || typeof requestOrder !== 'number') return { error: 'The card changed. Reload and try again.' };
   const images: SummaryImage[] = [];
@@ -82,6 +84,7 @@ export async function summarizeSavedCard(cardId: string, model: SummaryModel = r
   const { data, error } = await admin.rpc('save_rnd_summary', {
     p_actor: actor.id, p_card_id: cardId, p_lane: card.swimlane,
     p_source_updated_at: card.content_updated_at, p_card_updated_at: card.updated_at,
+    p_source_generation: card.source_generation,
     p_request_order: requestOrder,
     p_short_summary: parsed.short_summary, p_summary_markdown: parsed.summary_markdown,
     p_checklist_json: parsed.checklist_json, p_model: summaryModel,

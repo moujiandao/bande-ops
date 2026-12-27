@@ -11,8 +11,9 @@ export async function saveContent(cardId: string, expectedUpdate: string | null,
   if (typeof client === 'string') return { error: client };
   const actor = await requireUser();
   if (!validCardId(cardId) || (expectedUpdate !== null && !/^\d{4}-\d\d-\d\dT/.test(expectedUpdate))) return { error: 'Invalid card version. Reload.' };
-  const { data: card, error: cardError } = await client.from('rnd_cards').select('id').eq('id', cardId).maybeSingle();
+  const { data: card, error: cardError } = await client.from('rnd_cards').select('id,google_doc_id').eq('id', cardId).maybeSingle();
   if (cardError || !card) return { error: 'Card is unavailable.' };
+  if (card.google_doc_id) return { error: 'Unlink the Google Doc before editing the scratchpad.' };
   const { data: images, error: imageError } = await client.from('rnd_card_images').select('id').eq('card_id', cardId);
   if (imageError || !images) return { error: 'Could not verify card images.' };
   let content;

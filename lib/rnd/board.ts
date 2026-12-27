@@ -12,6 +12,7 @@ export type Card = {
   is_archived: boolean;
   updated_at: string;
   content_updated_at?: string | null;
+  google_doc_id?: string | null;
   summary?: Pick<import('./summary').CardSummary, 'short_summary' | 'checklist_json' | 'source_updated_at'> | null;
 };
 
